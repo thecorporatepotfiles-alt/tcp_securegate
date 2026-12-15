@@ -183,7 +183,7 @@ function visitPermissions(ctx: Ctx, v: VisitRow) {
 export async function getPassView(ctx: Ctx, visitId: number) {
   requirePerm(ctx.actor, 'visitors.view', 'visitors.view_all');
   const v = loadVisitRow(ctx, visitId);
-  if (!canSeePassToken(ctx.actor, v)) throw forbidden('Only the host, requester, approving officer or a visitor administrator can display this pass.');
+  if (!canSeePassToken(ctx.actor, v)) throw forbidden('Only the host, the person who registered the visit, the approver or the site office can display this pass.');
   const pass = ctx.db
     .prepare("SELECT * FROM visit_passes WHERE visit_id = ? AND status IN ('ACTIVE','USED','EXPIRED') ORDER BY id DESC LIMIT 1")
     .get(visitId) as Record<string, any> | undefined;
@@ -288,14 +288,14 @@ function assertUserAtLocation(db: DB, orgId: number, userId: number, locationId:
        AND (u.all_locations = 1 OR u.role_code IN ('SYSTEM_ADMIN','HQ_ADMIN','AUDITOR') OR EXISTS (SELECT 1 FROM user_locations ul WHERE ul.user_id = u.id AND ul.location_id = ?))`,
     )
     .get(perm, userId, orgId, locationId);
-  if (!u) throw badRequest(`${label} must be an active user authorized for this location`);
+  if (!u) throw badRequest(`${label} must be an active user at this site`);
 }
 
 export function createVisit(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'visitors.create');
   const input = parse(createSchema, body);
   const { db, actor, config } = ctx;
-  assertInScope(actor, input.locationId, 'Location');
+  assertInScope(actor, input.locationId, 'Site');
   const tz = config.timezone;
   const today = localDate(clock.now(), tz);
   if (input.visitDate < today) throw badRequest('Visit date cannot be in the past');
@@ -306,10 +306,10 @@ export function createVisit(ctx: Ctx, body: unknown) {
   if (departure <= clock.nowIso()) throw badRequest('Expected departure has already passed');
   const hostUserId = input.hostUserId ?? actor.userId!;
   assertUserAtLocation(db, actor.orgId, hostUserId, input.locationId, 'visitors.view', 'Host');
-  assertUserAtLocation(db, actor.orgId, input.approvingOfficerId, input.locationId, 'visitors.approve', 'Approving officer');
+  assertUserAtLocation(db, actor.orgId, input.approvingOfficerId, input.locationId, 'visitors.approve', 'Approver');
   const settings = getSettings(db, actor.orgId);
   if (!settings['visit.allowSelfApproval'] && input.approvingOfficerId === actor.userId) {
-    throw badRequest('You cannot be the approving officer for your own request. Select another approving officer.');
+    throw badRequest('You cannot approve a visit you registered yourself. Select another approver.');
   }
 
   return db.transaction(() => {
@@ -356,7 +356,7 @@ export function createVisit(ctx: Ctx, body: unknown) {
         now,
       );
     const id = Number(info.lastInsertRowid);
-    db.prepare("INSERT INTO visit_status_history (visit_id, from_status, to_status, reason, actor_user_id, created_at) VALUES (?, NULL, 'EXPECTED', 'Visitor request created', ?, ?)").run(
+    db.prepare("INSERT INTO visit_status_history (visit_id, from_status, to_status, reason, actor_user_id, created_at) VALUES (?, NULL, 'EXPECTED', 'Visit registered', ?, ?)").run(
       id,
       actor.userId,
       now,
@@ -367,7 +367,7 @@ export function createVisit(ctx: Ctx, body: unknown) {
       userIds: [input.approvingOfficerId],
       locationId: input.locationId,
       type: 'VISIT_APPROVAL_REQUESTED',
-      title: 'Visitor request awaiting your authorization',
+      title: 'Visitor awaiting your approval',
       body: `${visitorName} on ${input.visitDate} (${input.arrivalTime}–${input.departureTime}) · ${input.purpose}. Ref ${reference}.`,
       link: `/visitors/${id}`,
       relatedType: 'visit',
@@ -379,7 +379,7 @@ export function createVisit(ctx: Ctx, body: unknown) {
         userIds: [hostUserId],
         locationId: input.locationId,
         type: 'VISIT_CREATED_FOR_HOST',
-        title: 'A visitor request names you as host',
+        title: 'A visitor has been registered for you',
         body: `${visitorName} on ${input.visitDate}. Ref ${reference}.`,
         link: `/visitors/${id}`,
         relatedType: 'visit',
@@ -406,7 +406,7 @@ export function issuePass(db: DB, actor: Actor | null, v: VisitRow): { id: numbe
   const settings = getSettings(db, v.organization_id);
   const existing = db.prepare("SELECT id FROM visit_passes WHERE visit_id = ? AND status = 'ACTIVE'").get(v.id);
   if (existing) throw conflict('An active pass already exists for this visit.', 'PASS_EXISTS');
-  if (!['APPROVED'].includes(v.status)) throw unprocessable('Passes are only generated for approved visits.', 'NOT_APPROVED');
+  if (!['APPROVED'].includes(v.status)) throw unprocessable('Passes are only issued for approved visits.', 'NOT_APPROVED');
   const passCount = (db.prepare('SELECT COUNT(*) AS n FROM visit_passes WHERE visit_id = ?').get(v.id) as { n: number }).n;
   const passNumber = `${v.reference.replace('VR-', 'VP-')}${passCount ? `-${passCount + 1}` : ''}`;
   const validFrom = new Date(new Date(v.expected_arrival).getTime() - settings['visit.passEarlyMinutes'] * 60_000).toISOString();
@@ -421,7 +421,7 @@ export function issuePass(db: DB, actor: Actor | null, v: VisitRow): { id: numbe
   const id = Number(info.lastInsertRowid);
   db.prepare("INSERT INTO visit_status_history (visit_id, from_status, to_status, reason, actor_user_id, created_at) VALUES (?, 'APPROVED', 'APPROVED', ?, ?, ?)").run(
     v.id,
-    `Digital pass ${passNumber} generated`,
+    `Digital pass ${passNumber} issued`,
     actor?.userId ?? null,
     now,
   );
@@ -452,15 +452,15 @@ const rejectSchema = z.object({ reason: z.string().trim().min(3, 'A rejection re
 function assertCanDecide(ctx: Ctx, v: VisitRow) {
   requirePerm(ctx.actor, 'visitors.approve');
   const settings = getSettings(ctx.db, v.organization_id);
-  if (v.approving_officer_id !== ctx.actor.userId) throw forbidden('This request is assigned to another approving officer.');
+  if (v.approving_officer_id !== ctx.actor.userId) throw forbidden('This visit is assigned to another approver.');
   if (!settings['visit.allowSelfApproval'] && v.created_by === ctx.actor.userId) {
-    throw forbidden('You cannot approve or reject a request you created.');
+    throw forbidden('You cannot approve or decline a visit you registered yourself.');
   }
   if (ctx.db.prepare('SELECT 1 FROM visit_approvals WHERE visit_id = ?').get(v.id)) {
     throw conflict('A decision has already been recorded for this request.', 'ALREADY_DECIDED');
   }
   if (!VISIT_AWAITING_AUTHORIZATION.includes(v.status)) {
-    throw unprocessable(`Request is ${VISIT_STATUS_INFO[v.status].label.toLowerCase()} and cannot be decided.`, 'INVALID_TRANSITION');
+    throw unprocessable(`The visit is ${VISIT_STATUS_INFO[v.status].label.toLowerCase()} and cannot be decided.`, 'INVALID_TRANSITION');
   }
 }
 
@@ -489,7 +489,7 @@ export function approveVisit(ctx: Ctx, id: number, body: unknown) {
       locationId: v.location_id,
       type: 'VISIT_APPROVED',
       title: `Visit ${v.reference} approved`,
-      body: pass ? `Digital pass ${pass.passNumber} is ready to share with the visitor.` : 'Approved. Pass will be generated after the required security verification step.',
+      body: pass ? `Digital pass ${pass.passNumber} is ready to share with the visitor.` : 'Approved. The pass will be issued after the required ID check.',
       link: `/visitors/${id}`,
       relatedType: 'visit',
       relatedId: id,
@@ -512,13 +512,13 @@ export function rejectVisit(ctx: Ctx, id: number, body: unknown) {
       actor.userId,
       clock.nowIso(),
     );
-    setVisitStatus(db, actor, v, 'REJECTED', `Rejected: ${reason}`);
+    setVisitStatus(db, actor, v, 'REJECTED', `Declined: ${reason}`);
     notify(db, {
       orgId: actor.orgId,
       userIds: [v.host_user_id, v.created_by].filter((u) => u !== actor.userId),
       locationId: v.location_id,
       type: 'VISIT_REJECTED',
-      title: `Visit ${v.reference} rejected`,
+      title: `Visit ${v.reference} declined`,
       body: reason,
       link: `/visitors/${id}`,
       relatedType: 'visit',
@@ -537,8 +537,8 @@ export function completeSecurityCheck(ctx: Ctx, id: number, body: unknown) {
   const { db, actor } = ctx;
   return db.transaction(() => {
     const v = loadVisitRow(ctx, id);
-    if (v.status !== 'APPROVED' || v.requires_security_check !== 1) throw unprocessable('No security verification step is pending for this visit.', 'NOT_PENDING');
-    if (v.security_checked_at) throw conflict('The security verification step is already recorded.', 'ALREADY_DONE');
+    if (v.status !== 'APPROVED' || v.requires_security_check !== 1) throw unprocessable('No ID check is pending for this visit.', 'NOT_PENDING');
+    if (v.security_checked_at) throw conflict('The ID check is already recorded.', 'ALREADY_DONE');
     const now = clock.nowIso();
     db.prepare('UPDATE visits SET security_checked_by = ?, security_checked_at = ?, security_check_note = ?, updated_at = ? WHERE id = ?').run(
       actor.userId,
@@ -554,7 +554,7 @@ export function completeSecurityCheck(ctx: Ctx, id: number, body: unknown) {
       locationId: v.location_id,
       type: 'VISIT_PASS_READY',
       title: `Pass ready for ${v.reference}`,
-      body: `Security verification step recorded. Digital pass ${pass.passNumber} generated.`,
+      body: `ID check recorded. Digital pass ${pass.passNumber} issued.`,
       link: `/visitors/${id}`,
       relatedType: 'visit',
       relatedId: id,
@@ -574,7 +574,7 @@ export function cancelVisit(ctx: Ctx, id: number, body: unknown) {
   return db.transaction(() => {
     const v = loadVisitRow(ctx, id);
     const isOwner = v.host_user_id === actor.userId || v.created_by === actor.userId;
-    if (!isOwner && !can(actor, 'visitors.manage')) throw forbidden('Only the host, requester or a visitor administrator can cancel this visit.');
+    if (!isOwner && !can(actor, 'visitors.manage')) throw forbidden('Only the host, the person who registered the visit or the site office can cancel this visit.');
     setVisitStatus(db, actor, v, 'CANCELLED', `Cancelled: ${reason}`, { cancelled_reason: reason });
     const revoked = revokeActivePass(db, actor, id, `Visit cancelled: ${reason}`);
     audit(ctx, { action: 'visit.cancel', entityType: 'visit', entityId: id, entityRef: v.reference, locationId: v.location_id, metadata: { reason } });
@@ -602,7 +602,7 @@ export function acknowledgeArrival(ctx: Ctx, id: number) {
   return db.transaction(() => {
     const v = loadVisitRow(ctx, id);
     if (v.host_user_id !== actor.userId && !can(actor, 'visitors.manage')) throw forbidden('Only the host can acknowledge this arrival.');
-    if (v.status !== 'HOST_NOTIFIED') throw unprocessable('There is no arrival awaiting acknowledgement.', 'INVALID_TRANSITION');
+    if (v.status !== 'HOST_NOTIFIED') throw unprocessable('There is no arrival waiting for the host.', 'INVALID_TRANSITION');
     const now = clock.nowIso();
     setVisitStatus(db, actor, v, 'WAITING', 'Host acknowledged arrival', { host_acknowledged_by: actor.userId, host_acknowledged_at: now });
     if (v.approving_officer_id !== actor.userId) {
@@ -611,8 +611,8 @@ export function acknowledgeArrival(ctx: Ctx, id: number) {
         userIds: [v.approving_officer_id],
         locationId: v.location_id,
         type: 'VISIT_APPROVAL_REQUESTED',
-        title: 'Waiting visitor needs your authorization',
-        body: `Host acknowledged visitor for ${v.reference}. The visitor is waiting at the gate.`,
+        title: 'Visitor at the gate needs your approval',
+        body: `The host has seen visit ${v.reference}. The visitor is waiting at the gate.`,
         link: `/visitors/${id}`,
         relatedType: 'visit',
         relatedId: id,
@@ -684,13 +684,13 @@ const walkInSchema = z.object({
   notes: zOptText(500),
 });
 
-/** Register a visitor who arrived without pre-registration. Entry still requires authorization. */
+/** Register a visitor who arrived without pre-registration. Entry still requires approval. */
 export function registerWalkIn(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'gate.operate');
   const input = parse(walkInSchema, body);
   const { db, actor, config } = ctx;
   const gate = loadGate(ctx, input.gateId);
-  assertUserAtLocation(db, actor.orgId, input.hostUserId, gate.location_id, 'visitors.approve', 'Host / approving officer');
+  assertUserAtLocation(db, actor.orgId, input.hostUserId, gate.location_id, 'visitors.approve', 'Host');
   const tz = config.timezone;
   const now = clock.now();
   const today = localDate(now, tz);
@@ -814,7 +814,7 @@ export function waitingList(ctx: Ctx, raw: unknown) {
 }
 
 export function eligibleApprovers(ctx: Ctx, locationId: number) {
-  if (!inScope(ctx.actor, locationId)) throw notFound('Location');
+  if (!inScope(ctx.actor, locationId)) throw notFound('Site');
   return ctx.db
     .prepare(
       `SELECT u.id, u.display_name AS name, u.designation, u.department FROM users u
@@ -827,7 +827,7 @@ export function eligibleApprovers(ctx: Ctx, locationId: number) {
 }
 
 export function eligibleHosts(ctx: Ctx, locationId: number) {
-  if (!inScope(ctx.actor, locationId)) throw notFound('Location');
+  if (!inScope(ctx.actor, locationId)) throw notFound('Site');
   return ctx.db
     .prepare(
       `SELECT u.id, u.display_name AS name, u.designation, u.department FROM users u

@@ -4,7 +4,7 @@ import type { RegisterCategory, SubjectType } from '../../../shared/constants.js
 /** SQL expressions that describe a movement subject (used by registers, presence & reports). */
 export function subjectNameSql(a: string): string {
   return `CASE ${a}.subject_type
-    WHEN 'PERSONNEL' THEN (SELECT TRIM(COALESCE(p.rank || ' ', '') || p.full_name) FROM personnel p WHERE p.id = ${a}.subject_id)
+    WHEN 'PERSONNEL' THEN (SELECT p.full_name FROM personnel p WHERE p.id = ${a}.subject_id)
     WHEN 'VISITOR' THEN (SELECT vr.full_name FROM visits vi JOIN visitors vr ON vr.id = vi.visitor_id WHERE vi.id = ${a}.subject_id)
     WHEN 'CONTRACTOR' THEN (SELECT c.full_name FROM contractors c WHERE c.id = ${a}.subject_id)
     WHEN 'TEMPORARY' THEN (SELECT t.holder_name FROM temporary_access t WHERE t.id = ${a}.subject_id)
@@ -15,7 +15,7 @@ export function subjectNameSql(a: string): string {
 
 export function subjectRefSql(a: string): string {
   return `CASE ${a}.subject_type
-    WHEN 'PERSONNEL' THEN (SELECT p.service_number FROM personnel p WHERE p.id = ${a}.subject_id)
+    WHEN 'PERSONNEL' THEN (SELECT p.member_code FROM personnel p WHERE p.id = ${a}.subject_id)
     WHEN 'VISITOR' THEN (SELECT vi.reference FROM visits vi WHERE vi.id = ${a}.subject_id)
     WHEN 'CONTRACTOR' THEN (SELECT c.reference FROM contractors c WHERE c.id = ${a}.subject_id)
     WHEN 'TEMPORARY' THEN (SELECT t.reference FROM temporary_access t WHERE t.id = ${a}.subject_id)
@@ -24,9 +24,10 @@ export function subjectRefSql(a: string): string {
   END`;
 }
 
+/** Residents and employees show their unit; site staff their team. */
 export function subjectOrgSql(a: string): string {
   return `CASE ${a}.subject_type
-    WHEN 'PERSONNEL' THEN (SELECT p.unit FROM personnel p WHERE p.id = ${a}.subject_id)
+    WHEN 'PERSONNEL' THEN (SELECT COALESCE(un.code, p.department) FROM personnel p LEFT JOIN units un ON un.id = p.unit_id WHERE p.id = ${a}.subject_id)
     WHEN 'VISITOR' THEN (SELECT vr.company FROM visits vi JOIN visitors vr ON vr.id = vi.visitor_id WHERE vi.id = ${a}.subject_id)
     WHEN 'CONTRACTOR' THEN (SELECT cc.name FROM contractors c JOIN contractor_companies cc ON cc.id = c.company_id WHERE c.id = ${a}.subject_id)
     WHEN 'TEMPORARY' THEN (SELECT t.holder_organization FROM temporary_access t WHERE t.id = ${a}.subject_id)

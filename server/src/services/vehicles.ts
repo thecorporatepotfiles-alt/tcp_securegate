@@ -146,8 +146,8 @@ function validateOwner(ctx: Ctx, input: { ownerType: VehicleOwnerType; personnel
 export function createVehicle(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'vehicles.manage');
   const input = parse(vehicleSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
-  for (const l of input.authorizedLocationIds) assertInScope(ctx.actor, l, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
+  for (const l of input.authorizedLocationIds) assertInScope(ctx.actor, l, 'Site');
   validateCategory(ctx, input.category);
   validateOwner(ctx, input);
   const plate = normalizePlate(input.registration);
@@ -198,7 +198,7 @@ export function updateVehicle(ctx: Ctx, id: number, body: unknown) {
     const existing = loadVehicle(ctx, id);
     assertInScope(ctx.actor, existing.locationId, 'Vehicle');
     if (input.category) validateCategory(ctx, input.category);
-    if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Location');
+    if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Site');
     const ownerType = input.ownerType ?? existing.ownerType;
     if (input.ownerType) validateOwner(ctx, { ownerType, personnelId: input.personnelId, contractorId: input.contractorId });
     const fields: Record<string, unknown> = {
@@ -221,7 +221,7 @@ export function updateVehicle(ctx: Ctx, id: number, body: unknown) {
         .run(...set.map(([, v]) => v), clock.nowIso(), id);
     }
     if (input.authorizedLocationIds) {
-      for (const l of input.authorizedLocationIds) assertInScope(ctx.actor, l, 'Location');
+      for (const l of input.authorizedLocationIds) assertInScope(ctx.actor, l, 'Site');
       ctx.db.prepare('DELETE FROM vehicle_locations WHERE vehicle_id = ?').run(id);
       const ins = ctx.db.prepare('INSERT OR IGNORE INTO vehicle_locations (vehicle_id, location_id) VALUES (?, ?)');
       for (const l of input.authorizedLocationIds) ins.run(id, l);

@@ -58,7 +58,7 @@ export function createCompany(ctx: Ctx, body: unknown) {
   const input = parse(companySchema, body);
   return ctx.db.transaction(() => {
     if (ctx.db.prepare('SELECT 1 FROM contractor_companies WHERE organization_id = ? AND lower(name) = lower(?)').get(ctx.actor.orgId, input.name)) {
-      throw conflict('An organization with this name already exists.', 'DUPLICATE_COMPANY');
+      throw conflict('An agency or company with this name already exists.', 'DUPLICATE_COMPANY');
     }
     const now = clock.nowIso();
     const info = ctx.db
@@ -78,13 +78,13 @@ export function updateCompany(ctx: Ctx, id: number, body: unknown) {
   const input = parsePatch(companySchema.partial(), body);
   return ctx.db.transaction(() => {
     const existing = ctx.db.prepare('SELECT * FROM contractor_companies WHERE id = ? AND organization_id = ?').get(id, ctx.actor.orgId) as Record<string, any> | undefined;
-    if (!existing) throw notFound('Organization');
+    if (!existing) throw notFound('Agency or company');
     // Organizations are shared; a location-scoped administrator may not change one used at other locations.
     if (!ctx.actor.allLocations) {
       const elsewhere = ctx.db
         .prepare(`SELECT 1 FROM contractors WHERE company_id = ? AND location_id NOT IN (${ctx.actor.locationIds.map(() => '?').join(',') || 'NULL'}) LIMIT 1`)
         .get(id, ...ctx.actor.locationIds);
-      if (elsewhere) throw forbidden('This organization also has contractors at other locations. Ask an HQ or System Administrator to change it.');
+      if (elsewhere) throw forbidden('This agency or company also has staff at other sites. Ask the management office or a System Administrator to change it.');
     }
     const map: Record<string, unknown> = {
       name: input.name,
@@ -183,8 +183,8 @@ export function listContractors(ctx: Ctx, raw: unknown): Page<Record<string, unk
 
 function loadContractor(ctx: Ctx, id: number) {
   const c = ctx.db.prepare(`${CONTRACTOR_SELECT} WHERE c.id = ? AND c.organization_id = ?`).get(id, ctx.actor.orgId) as Record<string, any> | undefined;
-  if (!c) throw notFound('Contractor');
-  assertInScope(ctx.actor, c.locationId, 'Contractor');
+  if (!c) throw notFound('Staff or vendor record');
+  assertInScope(ctx.actor, c.locationId, 'Staff or vendor record');
   return c;
 }
 
@@ -223,15 +223,15 @@ const contractorSchema = z.object({
 export function createContractor(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'contractors.manage');
   const input = parse(contractorSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
   if (input.validUntil < input.validFrom) throw badRequest('Valid until must be on or after valid from');
   if (input.windowEnd <= input.windowStart) throw badRequest('Permitted hours end must be after start');
   return ctx.db.transaction(() => {
     const company = ctx.db.prepare('SELECT id, category, status FROM contractor_companies WHERE id = ? AND organization_id = ?').get(input.companyId, ctx.actor.orgId) as
       | { id: number; category: string; status: string }
       | undefined;
-    if (!company) throw notFound('Organization');
-    if (company.status !== 'ACTIVE') throw unprocessable('The organization is inactive.', 'COMPANY_INACTIVE');
+    if (!company) throw notFound('Agency or company');
+    if (company.status !== 'ACTIVE') throw unprocessable('The agency or company is inactive.', 'COMPANY_INACTIVE');
     const reference = nextRef(ctx.db, ctx.actor.orgId, REF.CONTRACTOR);
     const now = clock.nowIso();
     const info = ctx.db
@@ -273,7 +273,7 @@ export function updateContractor(ctx: Ctx, id: number, body: unknown) {
   const input = parsePatch(contractorSchema.partial().extend({ status: z.enum(['ACTIVE', 'INACTIVE', 'CANCELLED']).optional(), statusReason: zOptText(500) }), body);
   return ctx.db.transaction(() => {
     const c = loadContractor(ctx, id);
-    if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Location');
+    if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Site');
     const from = input.validFrom ?? c.validFrom;
     const until = input.validUntil ?? c.validUntil;
     if (until < from) throw badRequest('Valid until must be on or after valid from');
@@ -379,8 +379,8 @@ export function listTemporaryAccess(ctx: Ctx, raw: unknown): Page<Record<string,
 function loadTA(ctx: Ctx, id: number) {
   const now = clock.nowIso();
   const t = ctx.db.prepare(`${TA_SELECT} WHERE t.id = ? AND t.organization_id = ?`).get(now, now, id, ctx.actor.orgId) as Record<string, any> | undefined;
-  if (!t) throw notFound('Temporary access');
-  assertInScope(ctx.actor, t.locationId, 'Temporary access');
+  if (!t) throw notFound('Temporary pass');
+  assertInScope(ctx.actor, t.locationId, 'Temporary pass');
   return t;
 }
 
@@ -413,11 +413,11 @@ const taSchema = z.object({
 export function createTemporaryAccess(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'temp_access.manage');
   const input = parse(taSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
   const from = new Date(input.validFrom).toISOString();
   const until = new Date(input.validUntil).toISOString();
   if (until <= from) throw badRequest('Valid until must be after valid from');
-  if (new Date(until).getTime() - new Date(from).getTime() > 31 * 86_400_000) throw badRequest('Temporary access may not exceed 31 days');
+  if (new Date(until).getTime() - new Date(from).getTime() > 31 * 86_400_000) throw badRequest('A temporary pass may not exceed 31 days');
   if (until <= clock.nowIso()) throw badRequest('Valid until must be in the future');
   let holderName = input.holderName;
   let holderOrg = input.holderOrganization;
@@ -425,16 +425,17 @@ export function createTemporaryAccess(ctx: Ctx, body: unknown) {
     const scope = ctx.actor.locationIds.map(() => '?').join(',') || 'NULL';
     const p = ctx.db
       .prepare(
-        `SELECT TRIM(COALESCE(rank || ' ', '') || full_name) AS name, unit, status FROM personnel p WHERE id = ? AND organization_id = ?
-         AND (primary_location_id IN (${scope}) OR EXISTS (SELECT 1 FROM personnel_locations pl WHERE pl.personnel_id = p.id AND pl.location_id IN (${scope})))`,
+        `SELECT p.full_name AS name, COALESCE(un.code, p.department) AS org, p.status FROM personnel p LEFT JOIN units un ON un.id = p.unit_id
+         WHERE p.id = ? AND p.organization_id = ?
+         AND (p.primary_location_id IN (${scope}) OR EXISTS (SELECT 1 FROM personnel_locations pl WHERE pl.personnel_id = p.id AND pl.location_id IN (${scope})))`,
       )
       .get(input.personnelId, ctx.actor.orgId, ...ctx.actor.locationIds, ...ctx.actor.locationIds) as
-      | { name: string; unit: string; status: string }
+      | { name: string; org: string | null; status: string }
       | undefined;
-    if (!p) throw notFound('Personnel record');
-    if (p.status !== 'ACTIVE') throw unprocessable('Temporary access can only be issued to active personnel.', 'HOLDER_INACTIVE');
+    if (!p) throw notFound('Person');
+    if (p.status !== 'ACTIVE') throw unprocessable('A temporary pass can only be issued to someone whose record is active.', 'HOLDER_INACTIVE');
     holderName = p.name;
-    holderOrg = holderOrg ?? p.unit;
+    holderOrg = holderOrg ?? p.org;
   } else if (input.holderType === 'CONTRACTOR') {
     const c = ctx.db
       .prepare(
@@ -442,8 +443,8 @@ export function createTemporaryAccess(ctx: Ctx, body: unknown) {
          WHERE c.id = ? AND c.organization_id = ? AND c.location_id IN (${ctx.actor.locationIds.map(() => '?').join(',') || 'NULL'})`,
       )
       .get(input.contractorId, ctx.actor.orgId, ...ctx.actor.locationIds) as { name: string; company: string; status: string } | undefined;
-    if (!c) throw notFound('Contractor');
-    if (c.status !== 'ACTIVE') throw unprocessable('Temporary access can only be issued to active contractor records.', 'HOLDER_INACTIVE');
+    if (!c) throw notFound('Staff or vendor record');
+    if (c.status !== 'ACTIVE') throw unprocessable('A temporary pass can only be issued to an active staff or vendor record.', 'HOLDER_INACTIVE');
     holderName = c.name;
     holderOrg = holderOrg ?? c.company;
   } else if (!holderName) {

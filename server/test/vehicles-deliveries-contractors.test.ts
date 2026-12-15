@@ -13,28 +13,28 @@ afterEach(() => {
 
 describe('vehicles', () => {
   it('scenario 15: a vehicle can be registered and its entry and exit recorded', async () => {
-    const admin = await env.as('alpha.admin');
-    const p = freshPersonnel(env.db, 'LOC-A');
+    const admin = await env.as('gm.manager');
+    const p = freshPersonnel(env.db, 'GMR');
     const reg = await admin.post('/vehicles', {
       registration: 'DM 01 ZZ 4242',
       category: 'CAR',
       makeModel: 'Test Sedan',
       ownerType: 'PERSONNEL',
       personnelId: p.personnelId,
-      locationId: locationId(env.db, 'LOC-A'),
+      locationId: locationId(env.db, 'GMR'),
       authorizationStatus: 'AUTHORIZED',
     });
     expect(reg.status).toBe(200);
     expect(reg.body.registrationNumber).toBe('DM01ZZ4242');
-    const dup = await admin.post('/vehicles', { registration: 'dm01zz-4242', category: 'CAR', ownerType: 'OTHER', locationId: locationId(env.db, 'LOC-A') });
+    const dup = await admin.post('/vehicles', { registration: 'dm01zz-4242', category: 'CAR', ownerType: 'OTHER', locationId: locationId(env.db, 'GMR') });
     expect(dup.status).toBe(409);
 
-    const guard = await env.as('alpha.guard2');
-    const v = await verify(guard, gateId(env.db, 'A2'), 'VEHICLE', 'dm 01 zz 4242');
+    const guard = await env.as('gm.guard2');
+    const v = await verify(guard, gateId(env.db, 'GMR-VEHICLE'), 'VEHICLE', 'dm 01 zz 4242');
     expect(v.result).toBe('VERIFIED');
-    const e = await record(guard, v.attemptId, 'ENTRY', { driverReference: 'Owner', purpose: 'Duty' });
+    const e = await record(guard, v.attemptId, 'ENTRY', { driverReference: 'Owner', purpose: 'Returning home' });
     expect(e.status).toBe(200);
-    const v2 = await verify(guard, gateId(env.db, 'A2'), 'VEHICLE', 'DM01ZZ4242');
+    const v2 = await verify(guard, gateId(env.db, 'GMR-VEHICLE'), 'VEHICLE', 'DM01ZZ4242');
     expect(v2.allowedActions).toEqual(['EXIT']);
     expect((await record(guard, v2.attemptId, 'EXIT')).status).toBe(200);
     const detail = await admin.get(`/vehicles/${reg.body.id}`);
@@ -43,11 +43,11 @@ describe('vehicles', () => {
   });
 
   it('scenario 16: vehicle movement remains separate from occupant movement', async () => {
-    const admin = await env.as('alpha.admin');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const reg = await admin.post('/vehicles', { registration: 'DM 02 ZZ 1111', category: 'CAR', ownerType: 'PERSONNEL', personnelId: p.personnelId, locationId: locationId(env.db, 'LOC-A'), authorizationStatus: 'AUTHORIZED' });
-    const guard = await env.as('alpha.guard2');
-    const v = await verify(guard, gateId(env.db, 'A2'), 'VEHICLE', 'DM 02 ZZ 1111');
+    const admin = await env.as('gm.manager');
+    const p = freshPersonnel(env.db, 'GMR');
+    const reg = await admin.post('/vehicles', { registration: 'DM 02 ZZ 1111', category: 'CAR', ownerType: 'PERSONNEL', personnelId: p.personnelId, locationId: locationId(env.db, 'GMR'), authorizationStatus: 'AUTHORIZED' });
+    const guard = await env.as('gm.guard2');
+    const v = await verify(guard, gateId(env.db, 'GMR-VEHICLE'), 'VEHICLE', 'DM 02 ZZ 1111');
     await record(guard, v.attemptId, 'ENTRY', { linkedSubjectType: 'PERSONNEL', linkedSubjectId: p.personnelId, driverReference: 'Owner driving' });
     const vehiclePresence = env.db.prepare("SELECT state FROM presence WHERE subject_type = 'VEHICLE' AND subject_id = ?").get(reg.body.id) as { state: string };
     expect(vehiclePresence.state).toBe('INSIDE');
@@ -56,47 +56,47 @@ describe('vehicles', () => {
   });
 
   it('unregistered vehicles are registered at the gate as pending and require manual review', async () => {
-    const guard = await env.as('alpha.guard2');
-    const v = await verify(guard, gateId(env.db, 'A2'), 'VEHICLE', 'DM 77 QQ 7777');
+    const guard = await env.as('gm.guard2');
+    const v = await verify(guard, gateId(env.db, 'GMR-VEHICLE'), 'VEHICLE', 'DM 77 QQ 7777');
     expect(v.result).toBe('UNREGISTERED_VEHICLE');
-    const reg = await guard.post('/gate/vehicles', { gateId: gateId(env.db, 'A2'), registration: 'DM 77 QQ 7777', category: 'VAN', ownerType: 'OTHER', ownerName: 'Unknown supplier' });
+    const reg = await guard.post('/gate/vehicles', { gateId: gateId(env.db, 'GMR-VEHICLE'), registration: 'DM 77 QQ 7777', category: 'GOODS_VEHICLE', ownerType: 'OTHER', ownerName: 'Unknown supplier' });
     expect(reg.status).toBe(200);
     expect(reg.body.authorizationStatus).toBe('PENDING');
-    const v2 = await verify(guard, gateId(env.db, 'A2'), 'VEHICLE', 'DM 77 QQ 7777');
+    const v2 = await verify(guard, gateId(env.db, 'GMR-VEHICLE'), 'VEHICLE', 'DM 77 QQ 7777');
     expect(v2.result).toBe('MANUAL_REVIEW_REQUIRED');
     expect(v2.allowedActions).toEqual([]);
   });
 
   it('partial updates do not reset authorization (regression)', async () => {
-    const admin = await env.as('alpha.admin');
-    const reg = await admin.post('/vehicles', { registration: 'DM 03 ZZ 3333', category: 'CAR', ownerType: 'OTHER', ownerName: 'X', locationId: locationId(env.db, 'LOC-A'), authorizationStatus: 'AUTHORIZED' });
+    const admin = await env.as('gm.manager');
+    const reg = await admin.post('/vehicles', { registration: 'DM 03 ZZ 3333', category: 'CAR', ownerType: 'OTHER', ownerName: 'X', locationId: locationId(env.db, 'GMR'), authorizationStatus: 'AUTHORIZED' });
     const upd = await admin.patch(`/vehicles/${reg.body.id}`, { notes: 'New note' });
     expect(upd.status).toBe(200);
     expect(upd.body.authorizationStatus).toBe('AUTHORIZED');
     const blocked = await admin.patch(`/vehicles/${reg.body.id}`, { authorizationStatus: 'BLOCKED', reason: 'Test' });
     expect(blocked.body.authorizationStatus).toBe('BLOCKED');
-    const guard = await env.as('alpha.guard2');
-    expect((await verify(guard, gateId(env.db, 'A2'), 'VEHICLE', 'DM 03 ZZ 3333')).result).toBe('BLOCKED_VEHICLE');
+    const guard = await env.as('gm.guard2');
+    expect((await verify(guard, gateId(env.db, 'GMR-VEHICLE'), 'VEHICLE', 'DM 03 ZZ 3333')).result).toBe('BLOCKED_VEHICLE');
   });
 });
 
 describe('deliveries', () => {
   it('scenarios 13 & 14: arrival registered, authorized, receipt acknowledged (audited), departure recorded', async () => {
-    const guard = await env.as('alpha.guard');
+    const guard = await env.as('gm.guard');
     const arrive = await guard.post('/gate/deliveries', {
-      gateId: gateId(env.db, 'A3'),
+      gateId: gateId(env.db, 'GMR-SERVICE'),
       category: 'PARCEL',
       company: 'Test Couriers (Demo)',
       courierName: 'Courier Person',
-      recipientUserId: userId(env.db, 'alpha.host'),
-      recipientDepartment: 'Signals',
+      recipientUserId: userId(env.db, 'gm.a1204'),
+      recipientDepartment: 'A-1204',
       description: 'Two boxes',
       itemCount: 2,
     });
     expect(arrive.status).toBe(200);
     expect(arrive.body.status).toBe('AWAITING_AUTHORIZATION');
     const id = arrive.body.id;
-    const host = await env.as('alpha.host');
+    const host = await env.as('gm.a1204');
     const mine = await host.get('/deliveries', { mine: true });
     expect(mine.body.items.map((d: { id: number }) => d.id)).toContain(id);
     // Receipt cannot be acknowledged before authorization.
@@ -106,40 +106,40 @@ describe('deliveries', () => {
     expect(auth.body.status).toBe('AUTHORIZED');
 
     // Courier entry through the shared verification pipeline.
-    const v = await verify(guard, gateId(env.db, 'A3'), 'DELIVERY', arrive.body.reference);
+    const v = await verify(guard, gateId(env.db, 'GMR-SERVICE'), 'DELIVERY', arrive.body.reference);
     expect(v.result).toBe('VERIFIED');
     expect((await record(guard, v.attemptId, 'ENTRY')).status).toBe(200);
 
-    const ack = await host.post(`/deliveries/${id}/acknowledge`, { receivedByName: 'Capt Neha Sharma', note: 'Received in good order' });
+    const ack = await host.post(`/deliveries/${id}/acknowledge`, { receivedByName: 'Ananya Mehta', note: 'Received in good order' });
     expect(ack.status).toBe(200);
     expect(ack.body.status).toBe('RECEIVED');
-    expect(ack.body.receivedByUser).toBe('Capt Neha Sharma');
+    expect(ack.body.receivedByUser).toBe('Ananya Mehta');
     expect(ack.body.receivedAt).toBeTruthy();
     const audit = env.db.prepare("SELECT actor_username FROM audit_events WHERE action = 'delivery.receipt.acknowledge' AND entity_id = ?").get(String(id)) as { actor_username: string };
-    expect(audit.actor_username).toBe('alpha.host');
+    expect(audit.actor_username).toBe('gm.a1204');
 
-    const depart = await guard.post(`/gate/deliveries/${id}/depart`, { gateId: gateId(env.db, 'A3') });
+    const depart = await guard.post(`/gate/deliveries/${id}/depart`, { gateId: gateId(env.db, 'GMR-SERVICE') });
     expect(depart.status).toBe(200);
     expect(depart.body.status).toBe('DEPARTED');
     expect(depart.body.events.map((e: { eventType: string }) => e.eventType).sort()).toEqual(['ENTRY', 'EXIT']);
-    expect((await guard.post(`/gate/deliveries/${id}/depart`, { gateId: gateId(env.db, 'A3') })).status).toBe(409);
+    expect((await guard.post(`/gate/deliveries/${id}/depart`, { gateId: gateId(env.db, 'GMR-SERVICE') })).status).toBe(409);
   });
 
   it('a courier leaving without receipt requires a reason and marks the delivery returned', async () => {
-    const guard = await env.as('alpha.guard');
-    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'A3'), category: 'FOOD', company: 'Food Co (Demo)', courierName: 'Rider', recipientDepartment: 'Mess', description: 'Lunch', itemCount: 1 });
-    expect((await guard.post(`/gate/deliveries/${arrive.body.id}/depart`, { gateId: gateId(env.db, 'A3') })).status).toBe(400);
-    const d = await guard.post(`/gate/deliveries/${arrive.body.id}/depart`, { gateId: gateId(env.db, 'A3'), reason: 'Recipient unavailable' });
+    const guard = await env.as('gm.guard');
+    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'GMR-SERVICE'), category: 'FOOD', company: 'Food Co (Demo)', courierName: 'Rider', recipientDepartment: 'B-0703', description: 'Lunch', itemCount: 1 });
+    expect((await guard.post(`/gate/deliveries/${arrive.body.id}/depart`, { gateId: gateId(env.db, 'GMR-SERVICE') })).status).toBe(400);
+    const d = await guard.post(`/gate/deliveries/${arrive.body.id}/depart`, { gateId: gateId(env.db, 'GMR-SERVICE'), reason: 'Recipient unavailable' });
     expect(d.body.status).toBe('RETURNED');
   });
 
   it('guards cannot authorize deliveries unless configured', async () => {
-    const guard = await env.as('alpha.guard');
-    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'A3'), category: 'COURIER', company: 'X (Demo)', courierName: 'Y', recipientDepartment: 'Z', description: 'Envelope', itemCount: 1 });
+    const guard = await env.as('gm.guard');
+    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'GMR-SERVICE'), category: 'DOCUMENTS', company: 'X (Demo)', courierName: 'Y', recipientDepartment: 'C-0101', description: 'Envelope', itemCount: 1 });
     expect((await guard.post(`/deliveries/${arrive.body.id}/authorize`, {})).status).toBe(403);
   });
 
-  it('incomplete acknowledgements raise an alert after the configured time', async () => {
+  it('unconfirmed receipts raise an alert after the configured time', async () => {
     clock.advance(5 * 3_600_000);
     const admin = await env.as('admin');
     const res = await admin.post('/admin/run-checks');
@@ -148,17 +148,17 @@ describe('deliveries', () => {
   });
 });
 
-describe('contractors & temporary access', () => {
+describe('staff & vendors and temporary passes', () => {
   it('scenario 12: a contractor record can be searched and its history viewed', async () => {
-    const admin = await env.as('alpha.admin');
+    const admin = await env.as('gm.manager');
     const company = await admin.get('/contractor-companies');
     const companyId = company.body.find((c: { status: string; category: string }) => c.status === 'ACTIVE' && c.category === 'CONTRACTOR').id;
     const c = await admin.post('/contractors', {
       companyId,
       fullName: 'Searchable Contractor',
-      sponsoringDepartment: 'Works',
-      purpose: 'Electrical inspection',
-      locationId: locationId(env.db, 'LOC-A'),
+      sponsoringDepartment: 'Site office',
+      purpose: 'Lift inspection',
+      locationId: locationId(env.db, 'GMR'),
       validFrom: '2026-10-01',
       validUntil: '2026-12-31',
       windowStart: '08:00',
@@ -171,8 +171,8 @@ describe('contractors & temporary access', () => {
     const byRef = await admin.get('/contractors', { q: c.body.reference });
     expect(byRef.body.total).toBe(1);
 
-    const guard = await env.as('alpha.guard');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'CONTRACTOR', c.body.reference);
+    const guard = await env.as('gm.guard');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'CONTRACTOR', c.body.reference);
     expect(v.result).toBe('VERIFIED');
     await record(guard, v.attemptId, 'ENTRY');
     const detail = await admin.get(`/contractors/${c.body.id}`);
@@ -185,45 +185,45 @@ describe('contractors & temporary access', () => {
     expect(upd.body.allowedDays).toBe('1111110');
   });
 
-  it('expired, cancelled, inactive and out-of-hours contractor access is rejected', async () => {
-    const admin = await env.as('alpha.admin');
+  it('expired, cancelled, inactive and out-of-hours staff & vendor access is rejected', async () => {
+    const admin = await env.as('gm.manager');
     const company = (await admin.get('/contractor-companies')).body.find((c: { status: string }) => c.status === 'ACTIVE').id;
-    const base = { companyId: company, fullName: 'Hours Test', sponsoringDepartment: 'Works', purpose: 'Test', locationId: locationId(env.db, 'LOC-A') };
+    const base = { companyId: company, fullName: 'Hours Test', sponsoringDepartment: 'A-1204', purpose: 'Cook', locationId: locationId(env.db, 'GMR') };
     const late = await admin.post('/contractors', { ...base, validFrom: '2026-10-01', validUntil: '2026-12-31', windowStart: '06:00', windowEnd: '09:00', allowedDays: '1111111' });
     const expired = await admin.post('/contractors', { ...base, fullName: 'Expired Test', validFrom: '2026-09-01', validUntil: '2026-10-01' });
-    const guard = await env.as('alpha.guard');
-    expect((await verify(guard, gateId(env.db, 'A1'), 'CONTRACTOR', late.body.reference)).result).toBe('OUTSIDE_PERMITTED_HOURS');
-    expect((await verify(guard, gateId(env.db, 'A1'), 'CONTRACTOR', expired.body.reference)).result).toBe('EXPIRED_ACCESS');
+    const guard = await env.as('gm.guard');
+    expect((await verify(guard, gateId(env.db, 'GMR-MAIN'), 'CONTRACTOR', late.body.reference)).result).toBe('OUTSIDE_PERMITTED_HOURS');
+    expect((await verify(guard, gateId(env.db, 'GMR-MAIN'), 'CONTRACTOR', expired.body.reference)).result).toBe('EXPIRED_ACCESS');
     await admin.patch(`/contractors/${late.body.id}`, { status: 'CANCELLED', statusReason: 'Contract ended' });
-    expect((await verify(guard, gateId(env.db, 'A1'), 'CONTRACTOR', late.body.reference)).result).toBe('INACTIVE_RECORD');
+    expect((await verify(guard, gateId(env.db, 'GMR-MAIN'), 'CONTRACTOR', late.body.reference)).result).toBe('INACTIVE_RECORD');
   });
 
-  it('temporary access works until it expires or is revoked', async () => {
-    const admin = await env.as('alpha.admin');
+  it('a temporary pass works until it expires or is revoked', async () => {
+    const admin = await env.as('gm.manager');
     const t = await admin.post('/temporary-access', {
-      locationId: locationId(env.db, 'LOC-A'),
+      locationId: locationId(env.db, 'GMR'),
       holderType: 'INDIVIDUAL',
-      holderName: 'Trainee Instructor',
-      reason: 'Short course',
+      holderName: 'Packers Crew Lead',
+      reason: 'Packers and movers — moving in to B-1103',
       validFrom: new Date(clock.nowMs() - 60_000).toISOString(),
       validUntil: new Date(clock.nowMs() + 2 * 3_600_000).toISOString(),
     });
     expect(t.status).toBe(200);
     const pass = await admin.get(`/temporary-access/${t.body.id}/pass`);
     expect(pass.body.token).toMatch(/^SGT1\./);
-    const guard = await env.as('alpha.guard');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'TEMPORARY', pass.body.token);
+    const guard = await env.as('gm.guard');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'TEMPORARY', pass.body.token);
     expect(v.result).toBe('VERIFIED');
     await record(guard, v.attemptId, 'ENTRY');
     const reg = await admin.get('/events', { category: 'TEMPORARY' });
     expect(reg.body.items.some((e: { subjectId: number }) => e.subjectId === t.body.id)).toBe(true);
     clock.advance(3 * 3_600_000);
-    const guard2 = await env.as('alpha.guard');
-    const late = await verify(guard2, gateId(env.db, 'A1'), 'TEMPORARY', pass.body.token);
+    const guard2 = await env.as('gm.guard');
+    const late = await verify(guard2, gateId(env.db, 'GMR-MAIN'), 'TEMPORARY', pass.body.token);
     expect(late.result).toBe('EXPIRED_ACCESS');
     expect(late.allowedActions).toEqual(['EXIT']); // still allowed to leave
-    const admin2 = await env.as('alpha.admin');
-    await admin2.post(`/temporary-access/${t.body.id}/revoke`, { reason: 'Course ended' });
-    expect((await verify(guard2, gateId(env.db, 'A1'), 'TEMPORARY', t.body.reference)).result).toBe('REVOKED_ACCESS');
+    const admin2 = await env.as('gm.manager');
+    await admin2.post(`/temporary-access/${t.body.id}/revoke`, { reason: 'Move completed' });
+    expect((await verify(guard2, gateId(env.db, 'GMR-MAIN'), 'TEMPORARY', t.body.reference)).result).toBe('REVOKED_ACCESS');
   });
 });

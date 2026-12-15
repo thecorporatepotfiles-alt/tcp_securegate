@@ -74,7 +74,7 @@ export function assertInScope(actor: Actor, locationId: number | null | undefine
 /** Resolve the location ids a query may read, optionally narrowed to one requested location. */
 export function scopeIds(actor: Actor, requested?: number | null): number[] {
   if (requested) {
-    if (!inScope(actor, requested)) throw forbidden('You are not authorized for the selected location');
+    if (!inScope(actor, requested)) throw forbidden('You are not authorized for the selected site');
     return [requested];
   }
   return actor.locationIds;

@@ -104,9 +104,9 @@ const createSchema = z.object({
 export function createException(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'exceptions.manage');
   const input = parse(createSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
   if (input.responsibleUserId && !userAtLocation(ctx.db, ctx.actor.orgId, input.responsibleUserId, input.locationId)) {
-    throw badRequest('Responsible user must be an active user at this location');
+    throw badRequest('Responsible user must be an active user at this site');
   }
   return ctx.db.transaction(() => {
     const reference = nextRef(ctx.db, ctx.actor.orgId, REF.EXCEPTION);
@@ -141,7 +141,7 @@ export function createException(ctx: Ctx, body: unknown) {
         userIds: [input.responsibleUserId],
         locationId: input.locationId,
         type: 'EXCEPTION_ASSIGNED',
-        title: `Administrative exception ${reference} assigned to you`,
+        title: `Exception ${reference} assigned to you`,
         body: input.title,
         link: `/exceptions/${id}`,
         relatedType: 'exception',
@@ -206,7 +206,7 @@ export function assignException(ctx: Ctx, id: number, body: unknown) {
     const x = loadException(ctx, id);
     if (x.status === 'RESOLVED') throw conflict('Resolved exceptions cannot be reassigned.', 'RESOLVED');
     if (input.responsibleUserId && !userAtLocation(ctx.db, ctx.actor.orgId, input.responsibleUserId, x.locationId)) {
-      throw badRequest('Responsible user must be an active user at this location');
+      throw badRequest('Responsible user must be an active user at this site');
     }
     ctx.db.prepare('UPDATE admin_exceptions SET responsible_role = ?, responsible_user_id = ?, updated_at = ? WHERE id = ?').run(
       input.responsibleRole ?? null,
@@ -225,7 +225,7 @@ export function assignException(ctx: Ctx, id: number, body: unknown) {
 
 export function handoverSummary(ctx: Ctx, locationId: number) {
   requirePerm(ctx.actor, 'handover.manage', 'exceptions.view');
-  assertInScope(ctx.actor, locationId, 'Location');
+  assertInScope(ctx.actor, locationId, 'Site');
   const db = ctx.db;
   const count = (sql: string, ...p: unknown[]) => (db.prepare(sql).get(...p) as { n: number }).n;
   const visitsAwaiting = VISIT_AWAITING_AUTHORIZATION.map((s) => `'${s}'`).join(',');
@@ -269,14 +269,14 @@ const handoverSchema = z.object({
 export function recordHandover(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'handover.manage');
   const input = parse(handoverSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
   if (input.gateId) {
     const gate = loadGate(ctx, input.gateId);
-    if (gate.location_id !== input.locationId) throw badRequest('Gate does not belong to the selected location');
+    if (gate.location_id !== input.locationId) throw badRequest('Gate does not belong to the selected site');
   }
   if (input.handedOverTo === ctx.actor.userId) throw badRequest('Select the incoming user, not yourself');
   if (input.handedOverTo && !userAtLocation(ctx.db, ctx.actor.orgId, input.handedOverTo, input.locationId)) {
-    throw badRequest('The incoming user must be an active user at this location');
+    throw badRequest('The incoming user must be an active user at this site');
   }
   return ctx.db.transaction(() => {
     const summary = handoverSummary(ctx, input.locationId);

@@ -240,8 +240,8 @@ interface AttemptRow {
 }
 
 function locationName(db: DB, id: number | null): string {
-  if (!id) return 'unknown location';
-  return (db.prepare('SELECT name FROM locations WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'unknown location';
+  if (!id) return 'an unknown site';
+  return (db.prepare('SELECT name FROM locations WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? 'an unknown site';
 }
 
 export function eventSummary(db: DB, id: number) {
@@ -267,21 +267,21 @@ function revalidateForEntry(db: DB, attempt: AttemptRow): void {
   const changed = (what: string) => conflict(`${what} changed after verification. Verify again.`, 'RECORD_CHANGED');
   if (attempt.credential_id) {
     const c = db.prepare('SELECT status, valid_until FROM credentials WHERE id = ?').get(attempt.credential_id) as { status: string; valid_until: string | null };
-    if (c.status !== 'ACTIVE' || (c.valid_until && c.valid_until <= now)) throw changed('The credential');
+    if (c.status !== 'ACTIVE' || (c.valid_until && c.valid_until <= now)) throw changed('The access card');
   }
   if (attempt.subject_type === 'PERSONNEL') {
     const p = db.prepare('SELECT status FROM personnel WHERE id = ?').get(attempt.subject_id) as { status: string };
-    if (p.status !== 'ACTIVE') throw changed('The personnel record');
+    if (p.status !== 'ACTIVE') throw changed('The person’s record');
   }
   if (attempt.subject_type === 'CONTRACTOR') {
     const c = db
       .prepare('SELECT c.status, cc.status AS company_status FROM contractors c JOIN contractor_companies cc ON cc.id = c.company_id WHERE c.id = ?')
       .get(attempt.subject_id) as { status: string; company_status: string };
-    if (c.status !== 'ACTIVE' || c.company_status !== 'ACTIVE') throw changed('The contractor record');
+    if (c.status !== 'ACTIVE' || c.company_status !== 'ACTIVE') throw changed('The staff or vendor record');
   }
   if (attempt.temporary_access_id) {
     const t = db.prepare('SELECT status, valid_until FROM temporary_access WHERE id = ?').get(attempt.temporary_access_id) as { status: string; valid_until: string };
-    if (t.status !== 'ACTIVE' || t.valid_until <= now) throw changed('The temporary access');
+    if (t.status !== 'ACTIVE' || t.valid_until <= now) throw changed('The temporary pass');
   }
   if (attempt.subject_type === 'VEHICLE') {
     const v = db.prepare('SELECT authorization_status AS s FROM vehicles WHERE id = ?').get(attempt.subject_id) as { s: string };
@@ -381,9 +381,9 @@ export function recordMovement(ctx: Ctx, body: unknown) {
         discrepancy = 'Exit recorded after manual review although no entry was recorded.';
       } else if (presence.location_id !== attempt.location_id) {
         if (!viaReview) {
-          throw conflict(`Recorded inside at ${locationName(db, presence.location_id)}, not at this location.`, 'INSIDE_ELSEWHERE');
+          throw conflict(`Recorded inside at ${locationName(db, presence.location_id)}, not at this site.`, 'INSIDE_ELSEWHERE');
         }
-        discrepancy = `Exit recorded after manual review at a different location from the recorded entry (${locationName(db, presence.location_id)}).`;
+        discrepancy = `Exit recorded after manual review at a different site from the recorded entry (${locationName(db, presence.location_id)}).`;
       }
     }
 
@@ -559,11 +559,11 @@ export function recordMissingEvent(ctx: Ctx, body: unknown) {
     const presence = getPresence(db, input.subjectType, input.subjectId);
     if (input.eventType === 'EXIT') {
       if (presence?.state !== 'INSIDE') throw conflict('Subject is not recorded inside; a missing exit cannot be added.', 'NOT_INSIDE');
-      if (presence.location_id !== gate.location_id) throw conflict(`Subject is recorded inside at ${locationName(db, presence.location_id)}; record the exit at a gate of that location.`, 'INSIDE_ELSEWHERE');
+      if (presence.location_id !== gate.location_id) throw conflict(`Recorded inside at ${locationName(db, presence.location_id)}; record the exit at a gate of that site.`, 'INSIDE_ELSEWHERE');
     }
     if (input.eventType === 'ENTRY') {
       if (presence?.state === 'INSIDE') throw conflict('Subject is already recorded inside.', 'ALREADY_INSIDE');
-      if (!subjectLocs.includes(gate.location_id)) throw unprocessable('This record is not associated with the selected gate’s location.', 'WRONG_LOCATION');
+      if (!subjectLocs.includes(gate.location_id)) throw unprocessable('This record is not associated with the selected gate’s site.', 'WRONG_LOCATION');
     }
     const ref = nextRef(db, actor.orgId, REF.CORRECTION);
     const now = clock.nowIso();
@@ -774,7 +774,7 @@ export function listPresence(ctx: Ctx, raw: unknown): Page<Record<string, unknow
   const q = parse(presenceQuery, raw);
   const ids = scopeIds(ctx.actor, q.locationId);
   if (q.state === 'OUTSIDE') {
-    if (q.category && q.category !== 'PERSONNEL') throw badRequest('Outside status is tracked for personnel only');
+    if (q.category && q.category !== 'PERSONNEL') throw badRequest('Outside status is tracked for residents, employees and site staff only');
     return listPersonnelOutside(ctx, ids, q);
   }
   const scope = sqlIn('pr.location_id', ids);
@@ -825,7 +825,7 @@ function listPersonnelOutside(ctx: Ctx, ids: number[], q: z.infer<typeof presenc
   const params: unknown[] = [...scope.params, ctx.actor.orgId];
   if (q.q) {
     const like = likeParam(q.q);
-    where.push("(p.full_name LIKE ? ESCAPE '\\' OR p.service_number LIKE ? ESCAPE '\\')");
+    where.push("(p.full_name LIKE ? ESCAPE '\\' OR p.member_code LIKE ? ESCAPE '\\')");
     params.push(like, like);
   }
   const whereSql = where.join(' AND ');
@@ -833,12 +833,13 @@ function listPersonnelOutside(ctx: Ctx, ids: number[], q: z.infer<typeof presenc
   const items = (ctx.db
     .prepare(
       `SELECT 'PERSONNEL' AS subjectType, p.id AS subjectId, 'PERSONNEL' AS category, 'OUTSIDE' AS state,
-              TRIM(COALESCE(p.rank || ' ', '') || p.full_name) AS subjectName, p.service_number AS subjectReference, p.unit AS subjectOrganization,
+              p.full_name AS subjectName, p.member_code AS subjectReference, COALESCE(un.code, p.department) AS subjectOrganization,
               p.primary_location_id AS locationId, l.name AS locationName,
               pr.since AS since, pr.gate_id AS gateId, g.name AS gateName,
               CASE WHEN pr.subject_id IS NULL THEN 'No movement recorded' ELSE 'Exit recorded' END AS note
        FROM personnel p
        JOIN locations l ON l.id = p.primary_location_id
+       LEFT JOIN units un ON un.id = p.unit_id
        LEFT JOIN presence pr ON pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id
        LEFT JOIN gates g ON g.id = pr.gate_id
        WHERE ${whereSql} ORDER BY pr.since IS NULL, pr.since DESC, p.full_name LIMIT ? OFFSET ?`,

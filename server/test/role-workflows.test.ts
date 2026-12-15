@@ -14,10 +14,10 @@ afterEach(() => {
 /** Scenario 26: every role can reach the endpoints its workflow depends on. */
 const WORKFLOWS: Record<string, string[]> = {
   admin: ['/dashboard', '/admin/users', '/admin/roles', '/admin/settings', '/admin/locations', '/audit/verify', '/integrations/readers'],
-  'hq.admin': ['/dashboard', '/presence', '/events', '/alerts', '/reports', '/reports/location-activity', '/exceptions'],
-  'alpha.admin': ['/dashboard', '/personnel', '/credentials', '/visits', '/manual-reviews', '/admin/users', '/vehicles', '/deliveries', '/contractors', '/temporary-access'],
-  'alpha.officer': ['/visits?approvalQueue=true', '/visits/waiting-list', '/notifications', '/deliveries?mine=true'],
-  'alpha.host': ['/visits?mine=true', '/visits/waiting-list', '/notifications'],
+  'mgmt.admin': ['/dashboard', '/presence', '/events', '/alerts', '/reports', '/reports/location-activity', '/exceptions'],
+  'gm.manager': ['/dashboard', '/personnel', '/personnel/departments', '/credentials', '/visits', '/manual-reviews', '/admin/users', '/vehicles', '/deliveries', '/contractors', '/temporary-access'],
+  'gm.a1204': ['/visits?approvalQueue=true', '/visits/waiting-list', '/notifications', '/deliveries?mine=true'],
+  'obp.host': ['/visits?mine=true', '/visits/waiting-list', '/notifications'],
   auditor: ['/dashboard', '/personnel', '/visits', '/reports/audit-history', '/audit/verify', '/events'],
 };
 
@@ -34,8 +34,8 @@ describe('scenario 26: each role can complete its permitted workflow', () => {
   }
 
   it('guard can operate its gate end to end', async () => {
-    const guard = await env.as('alpha.guard');
-    const g = gateId(env.db, 'A1');
+    const guard = await env.as('gm.guard');
+    const g = gateId(env.db, 'GMR-MAIN');
     for (const p of [`/gate/${g}/home`, `/gate/${g}/recent`, `/gate/${g}/visitors`, `/gate/${g}/deliveries`, `/gate/${g}/hosts`, `/gate/${g}/alerts`, `/gate/${g}/demo-samples`, '/manual-reviews?mine=true']) {
       const [path, qs] = p.split('?');
       expect((await guard.get(path, Object.fromEntries(new URLSearchParams(qs ?? '')))).status, p).toBe(200);
@@ -52,6 +52,17 @@ describe('scenario 26: each role can complete its permitted workflow', () => {
       if (!expectedLabel.includes(' or ')) expect(res.body.label, `${s.mode} ${s.input}`).toBe(expectedLabel);
     }
     expect(Object.keys(label).length).toBeGreaterThan(10);
+    // The samples cover the site's everyday cases.
+    const has = (mode: string, expected: string) => samples.some((x) => x.mode === mode && x.expected === expected);
+    expect(has('VISITOR', 'Verified')).toBe(true);
+    expect(has('VISITOR', 'Expired Pass')).toBe(true);
+    expect(has('VISITOR', 'Cancelled Pass')).toBe(true);
+    expect(has('PERSONNEL', 'Verified (entry)')).toBe(true);
+    expect(has('PERSONNEL', 'Blocked Card')).toBe(true);
+    expect(has('CONTRACTOR', 'Outside Permitted Hours')).toBe(true);
+    expect(has('CONTRACTOR', 'Wrong Site')).toBe(true);
+    expect(has('DELIVERY', 'Verified')).toBe(true);
+    expect(has('VEHICLE', 'Verified (entry)')).toBe(true);
   });
 
   it('list endpoints accept a sort direction without a sort key (regression)', async () => {
@@ -62,9 +73,9 @@ describe('scenario 26: each role can complete its permitted workflow', () => {
     }
   });
 
-  it('host workflow: create a visitor request for an approving officer', async () => {
-    const host = await env.as('alpha.host');
-    const approvers = await host.get('/lookups/approvers', { locationId: locationId(env.db, 'LOC-A') });
+  it('host workflow: look up who can approve a visitor at the site', async () => {
+    const host = await env.as('gm.a1204');
+    const approvers = await host.get('/lookups/approvers', { locationId: locationId(env.db, 'GMR') });
     expect(approvers.body.length).toBeGreaterThan(0);
   });
 });

@@ -16,6 +16,7 @@ import {
   PERMISSIONS,
   ROLES,
   ROLE_INFO,
+  SITE_TYPES,
   type Permission,
   type RoleCode,
 } from '../../../shared/constants.js';
@@ -32,10 +33,12 @@ export const PASSWORD_RULE = z
 
 const USER_SELECT = `SELECT u.id, u.username, u.display_name AS displayName, u.designation, u.department, u.role_code AS role,
     u.all_locations AS allLocations, u.primary_location_id AS primaryLocationId, pl.name AS primaryLocationName,
-    u.assigned_gate_id AS assignedGateId, g.name AS assignedGateName, u.is_active AS isActive, u.is_demo AS isDemo,
+    u.assigned_gate_id AS assignedGateId, g.name AS assignedGateName, u.unit_id AS unitId, un.code AS unitCode,
+    u.is_active AS isActive, u.is_demo AS isDemo,
     u.last_login_at AS lastLoginAt, u.locked_until AS lockedUntil, u.created_at AS createdAt, u.updated_at AS updatedAt,
     (SELECT GROUP_CONCAT(ul.location_id) FROM user_locations ul WHERE ul.user_id = u.id) AS locationIdsCsv
-  FROM users u LEFT JOIN locations pl ON pl.id = u.primary_location_id LEFT JOIN gates g ON g.id = u.assigned_gate_id`;
+  FROM users u LEFT JOIN locations pl ON pl.id = u.primary_location_id LEFT JOIN gates g ON g.id = u.assigned_gate_id
+  LEFT JOIN units un ON un.id = u.unit_id`;
 
 function shapeUser(r: Record<string, any>): Record<string, any> {
   const { locationIdsCsv, ...rest } = r;
@@ -99,36 +102,52 @@ const userSchema = z.object({
   locationIds: z.array(z.coerce.number().int().positive()).max(10).default([]),
   primaryLocationId: z.coerce.number().int().positive().optional().nullable(),
   assignedGateId: z.coerce.number().int().positive().optional().nullable(),
+  /** The unit a host account acts for (its own flat, villa, office or shop). */
+  unitId: z.coerce.number().int().positive().optional().nullable(),
   password: PASSWORD_RULE,
 });
 
-function validateAssignment(ctx: Ctx, role: RoleCode, locationIds: number[], gateId: number | null | undefined, primary: number | null | undefined) {
+function validateAssignment(
+  ctx: Ctx,
+  role: RoleCode,
+  locationIds: number[],
+  gateId: number | null | undefined,
+  primary: number | null | undefined,
+  unitId: number | null | undefined,
+) {
   if (!ASSIGNABLE_ROLES[ctx.actor.role!].includes(role)) throw forbidden(`You cannot assign the ${ROLE_INFO[role].name} role.`);
   const allLoc = ROLE_INFO[role].allLocations;
-  if (!allLoc && locationIds.length === 0) throw badRequest('Assign at least one location');
+  if (!allLoc && locationIds.length === 0) throw badRequest('Assign at least one site');
   for (const l of locationIds) {
-    if (!ctx.db.prepare('SELECT 1 FROM locations WHERE id = ? AND organization_id = ?').get(l, ctx.actor.orgId)) throw badRequest('Unknown location');
-    assertInScope(ctx.actor, l, 'Location');
+    if (!ctx.db.prepare('SELECT 1 FROM locations WHERE id = ? AND organization_id = ?').get(l, ctx.actor.orgId)) throw badRequest('Unknown site');
+    assertInScope(ctx.actor, l, 'Site');
   }
-  if (primary && !allLoc && !locationIds.includes(primary)) throw badRequest('Primary location must be one of the assigned locations');
+  if (primary && !allLoc && !locationIds.includes(primary)) throw badRequest('Primary site must be one of the assigned sites');
   if (gateId) {
     const g = ctx.db.prepare('SELECT location_id FROM gates WHERE id = ?').get(gateId) as { location_id: number } | undefined;
-    if (!g || (!allLoc && !locationIds.includes(g.location_id))) throw badRequest('Assigned gate must belong to an assigned location');
+    if (!g || (!allLoc && !locationIds.includes(g.location_id))) throw badRequest('Assigned gate must belong to an assigned site');
+  }
+  if (unitId) {
+    // Same message whether the unit is unknown or elsewhere, so other sites' units are not disclosed.
+    const u = ctx.db.prepare('SELECT location_id FROM units WHERE id = ? AND organization_id = ?').get(unitId, ctx.actor.orgId) as { location_id: number } | undefined;
+    if (!u || allLoc || !locationIds.includes(u.location_id) || !ctx.actor.locationIds.includes(u.location_id)) {
+      throw badRequest('The unit must be at one of the user’s assigned sites');
+    }
   }
 }
 
 export function createUser(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'users.manage');
   const input = parse(userSchema, body);
-  validateAssignment(ctx, input.role, input.locationIds, input.assignedGateId, input.primaryLocationId);
+  validateAssignment(ctx, input.role, input.locationIds, input.assignedGateId, input.primaryLocationId, input.unitId);
   return ctx.db.transaction(() => {
     if (ctx.db.prepare('SELECT 1 FROM users WHERE username = ?').get(input.username)) throw conflict('Username already exists.', 'DUPLICATE_USERNAME');
     const now = clock.nowIso();
     const info = ctx.db
       .prepare(
         `INSERT INTO users (organization_id, username, display_name, designation, department, role_code, password_hash, all_locations,
-           primary_location_id, assigned_gate_id, is_active, password_changed_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+           primary_location_id, assigned_gate_id, unit_id, is_active, password_changed_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
       )
       .run(
         ctx.actor.orgId,
@@ -141,6 +160,7 @@ export function createUser(ctx: Ctx, body: unknown) {
         ROLE_INFO[input.role].allLocations ? 1 : 0,
         input.primaryLocationId ?? input.locationIds[0] ?? null,
         input.assignedGateId ?? null,
+        input.unitId ?? null,
         now,
         now,
         now,
@@ -148,7 +168,7 @@ export function createUser(ctx: Ctx, body: unknown) {
     const id = Number(info.lastInsertRowid);
     const ins = ctx.db.prepare('INSERT INTO user_locations (user_id, location_id) VALUES (?, ?)');
     for (const l of new Set(input.locationIds)) ins.run(id, l);
-    audit(ctx, { action: 'user.create', entityType: 'user', entityId: id, entityRef: input.username, locationId: input.primaryLocationId ?? input.locationIds[0] ?? null, metadata: { role: input.role, locations: input.locationIds } });
+    audit(ctx, { action: 'user.create', entityType: 'user', entityId: id, entityRef: input.username, locationId: input.primaryLocationId ?? input.locationIds[0] ?? null, metadata: { role: input.role, locations: input.locationIds, unitId: input.unitId ?? null } });
     return loadManagedUser(ctx, id);
   })();
 }
@@ -165,8 +185,15 @@ export function updateUser(ctx: Ctx, id: number, body: unknown) {
     }
     const role = input.role ?? u.role;
     const locationIds = input.locationIds ?? u.locationIds;
-    if (input.role || input.locationIds || input.assignedGateId !== undefined || input.primaryLocationId !== undefined) {
-      validateAssignment(ctx, role, locationIds, input.assignedGateId === undefined ? u.assignedGateId : input.assignedGateId, input.primaryLocationId ?? u.primaryLocationId);
+    if (input.role || input.locationIds || input.assignedGateId !== undefined || input.primaryLocationId !== undefined || input.unitId !== undefined) {
+      validateAssignment(
+        ctx,
+        role,
+        locationIds,
+        input.assignedGateId === undefined ? u.assignedGateId : input.assignedGateId,
+        input.primaryLocationId ?? u.primaryLocationId,
+        input.unitId === undefined ? u.unitId : input.unitId,
+      );
     }
     const map: Record<string, unknown> = {
       display_name: input.displayName,
@@ -176,6 +203,7 @@ export function updateUser(ctx: Ctx, id: number, body: unknown) {
       all_locations: input.role ? (ROLE_INFO[input.role].allLocations ? 1 : 0) : undefined,
       primary_location_id: input.primaryLocationId,
       assigned_gate_id: input.assignedGateId,
+      unit_id: input.unitId,
       is_active: input.isActive === undefined ? undefined : input.isActive ? 1 : 0,
     };
     const set = Object.entries(map).filter(([, v]) => v !== undefined);
@@ -273,7 +301,7 @@ export function updateRolePermissions(ctx: Ctx, role: string, body: unknown) {
 // ---------------------------------------------------------------------------
 
 export function listLocations(ctx: Ctx) {
-  // System administrators also see inactive locations so they can reactivate them.
+  // System administrators also see inactive sites so they can reactivate them.
   const ids =
     ctx.actor.role === 'SYSTEM_ADMIN'
       ? (ctx.db.prepare('SELECT id FROM locations WHERE organization_id = ?').all(ctx.actor.orgId) as { id: number }[]).map((r) => r.id)
@@ -281,8 +309,9 @@ export function listLocations(ctx: Ctx) {
   const scope = sqlIn('l.id', ids);
   const locations = ctx.db
     .prepare(
-      `SELECT l.id, l.code, l.name, l.kind, l.address_note AS addressNote, l.is_active AS isActive,
+      `SELECT l.id, l.code, l.name, l.kind, l.site_type AS siteType, l.address_note AS addressNote, l.is_active AS isActive,
               (SELECT COUNT(*) FROM personnel p WHERE p.primary_location_id = l.id) AS personnelCount,
+              (SELECT COUNT(*) FROM units un WHERE un.location_id = l.id) AS unitCount,
               (SELECT COUNT(*) FROM users u JOIN user_locations ul ON ul.user_id = u.id WHERE ul.location_id = l.id AND u.is_active = 1) AS userCount
        FROM locations l WHERE l.organization_id = ? AND ${scope.sql} ORDER BY CASE l.kind WHEN 'HQ' THEN 0 ELSE 1 END, l.name`,
     )
@@ -297,34 +326,46 @@ const locationSchema = z.object({
   code: z.string().trim().min(2).max(12).regex(/^[A-Z0-9-]+$/, 'Upper-case letters, digits and dashes'),
   name: zText(120),
   kind: z.enum(['HQ', 'LOCATION']).default('LOCATION'),
+  /** Residential, commercial or mixed; the management office (HQ) has none. */
+  siteType: z.enum(SITE_TYPES).optional().nullable(),
   addressNote: zOptText(200),
   isActive: z.boolean().default(true),
 });
 
 export function createLocation(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'locations.manage');
-  if (ctx.actor.role !== 'SYSTEM_ADMIN') throw forbidden('Only a System Administrator can create locations.');
+  if (ctx.actor.role !== 'SYSTEM_ADMIN') throw forbidden('Only a System Administrator can create sites.');
   const input = parse(locationSchema, body);
+  const siteType = input.kind === 'HQ' ? null : (input.siteType ?? 'RESIDENTIAL');
   return ctx.db.transaction(() => {
-    if (ctx.db.prepare('SELECT 1 FROM locations WHERE organization_id = ? AND code = ?').get(ctx.actor.orgId, input.code)) throw conflict('Location code already exists.', 'DUPLICATE_LOCATION');
+    if (ctx.db.prepare('SELECT 1 FROM locations WHERE organization_id = ? AND code = ?').get(ctx.actor.orgId, input.code)) throw conflict('Site code already exists.', 'DUPLICATE_LOCATION');
     const now = clock.nowIso();
     const info = ctx.db
-      .prepare('INSERT INTO locations (organization_id, code, name, kind, address_note, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(ctx.actor.orgId, input.code, input.name, input.kind, input.addressNote, input.isActive ? 1 : 0, now, now);
+      .prepare('INSERT INTO locations (organization_id, code, name, kind, site_type, address_note, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(ctx.actor.orgId, input.code, input.name, input.kind, siteType, input.addressNote, input.isActive ? 1 : 0, now, now);
     const id = Number(info.lastInsertRowid);
-    audit(ctx, { action: 'location.create', entityType: 'location', entityId: id, entityRef: input.code, locationId: id });
-    return { id, ...input };
+    audit(ctx, { action: 'location.create', entityType: 'location', entityId: id, entityRef: input.code, locationId: id, metadata: { siteType } });
+    return { id, ...input, siteType };
   })();
 }
 
 export function updateLocation(ctx: Ctx, id: number, body: unknown) {
   requirePerm(ctx.actor, 'locations.manage');
-  if (ctx.actor.role !== 'SYSTEM_ADMIN') throw forbidden('Only a System Administrator can edit locations.');
+  if (ctx.actor.role !== 'SYSTEM_ADMIN') throw forbidden('Only a System Administrator can edit sites.');
   const input = parsePatch(locationSchema.omit({ code: true }).partial(), body);
   return ctx.db.transaction(() => {
     const l = ctx.db.prepare('SELECT * FROM locations WHERE id = ? AND organization_id = ?').get(id, ctx.actor.orgId) as Record<string, any> | undefined;
-    if (!l) throw notFound('Location');
-    const map: Record<string, unknown> = { name: input.name, kind: input.kind, address_note: input.addressNote, is_active: input.isActive === undefined ? undefined : input.isActive ? 1 : 0 };
+    if (!l) throw notFound('Site');
+    const kind = input.kind ?? l.kind;
+    // The management office has no site type; a site keeps (or defaults to) one.
+    const siteType = kind === 'HQ' ? null : input.siteType !== undefined ? (input.siteType ?? 'RESIDENTIAL') : (l.site_type ?? 'RESIDENTIAL');
+    const map: Record<string, unknown> = {
+      name: input.name,
+      kind: input.kind,
+      site_type: siteType !== l.site_type ? siteType : undefined,
+      address_note: input.addressNote,
+      is_active: input.isActive === undefined ? undefined : input.isActive ? 1 : 0,
+    };
     const set = Object.entries(map).filter(([, v]) => v !== undefined);
     if (set.length) ctx.db.prepare(`UPDATE locations SET ${set.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...set.map(([, v]) => v), clock.nowIso(), id);
     audit(ctx, { action: 'location.update', entityType: 'location', entityId: id, entityRef: l.code, locationId: id, metadata: { changed: set.map(([k]) => k) } });
@@ -343,9 +384,9 @@ const gateSchema = z.object({
 export function createGate(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'locations.manage');
   const input = parse(gateSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
   return ctx.db.transaction(() => {
-    if (ctx.db.prepare('SELECT 1 FROM gates WHERE location_id = ? AND code = ?').get(input.locationId, input.code)) throw conflict('Gate code already exists at this location.', 'DUPLICATE_GATE');
+    if (ctx.db.prepare('SELECT 1 FROM gates WHERE location_id = ? AND code = ?').get(input.locationId, input.code)) throw conflict('Gate code already exists at this site.', 'DUPLICATE_GATE');
     const now = clock.nowIso();
     const info = ctx.db
       .prepare('INSERT INTO gates (location_id, code, name, gate_type, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')

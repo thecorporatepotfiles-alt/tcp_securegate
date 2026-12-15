@@ -39,7 +39,7 @@ switch (cmd) {
     break;
   }
   case 'bootstrap': {
-    // Creates the organization, an HQ location and the first System Administrator
+    // Creates the organization, its management office and the first System Administrator
     // on an empty database (production onboarding). Usage: bootstrap <username> <password> [org name]
     const [username, password, orgName] = process.argv.slice(3);
     migrate(db);
@@ -54,8 +54,9 @@ switch (cmd) {
     }
     const now = new Date().toISOString();
     db.transaction(() => {
-      const org = Number(db.prepare("INSERT INTO organizations (code, name, created_at) VALUES ('ORG', ?, ?)").run(orgName ?? 'Establishment', now).lastInsertRowid);
-      const hq = Number(db.prepare("INSERT INTO locations (organization_id, code, name, kind, is_active, created_at, updated_at) VALUES (?, 'HQ', 'Headquarters', 'HQ', 1, ?, ?)").run(org, now, now).lastInsertRowid);
+      const org = Number(db.prepare("INSERT INTO organizations (code, name, created_at) VALUES ('ORG', ?, ?)").run(orgName ?? 'Organization', now).lastInsertRowid);
+      // The management office is a location of kind HQ (internal code); sites are added from the admin screens.
+      const hq = Number(db.prepare("INSERT INTO locations (organization_id, code, name, kind, is_active, created_at, updated_at) VALUES (?, 'MGT', 'Management Office', 'HQ', 1, ?, ?)").run(org, now, now).lastInsertRowid);
       const id = Number(
         db
           .prepare(
@@ -65,9 +66,9 @@ switch (cmd) {
           .run(org, username.toLowerCase(), hashPassword(password), hq, now, now, now).lastInsertRowid,
       );
       db.prepare('INSERT INTO user_locations (user_id, location_id) VALUES (?, ?)').run(id, hq);
-      writeAudit(db, null, { action: 'system.bootstrap', entityType: 'user', entityId: id, entityRef: username, metadata: { organization: orgName ?? 'Establishment' } }, null, org);
+      writeAudit(db, null, { action: 'system.bootstrap', entityType: 'user', entityId: id, entityRef: username, metadata: { organization: orgName ?? 'Organization' } }, null, org);
     })();
-    console.log(`Created organization, HQ location and System Administrator "${username}".`);
+    console.log(`Created the organization, its management office and System Administrator "${username}".`);
     break;
   }
   case 'backup': {

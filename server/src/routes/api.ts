@@ -90,9 +90,9 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   get('/manual-reviews/:id', (ctx, req) => verification.getManualReview(ctx, idParam(req)));
   post('/manual-reviews/:id/decide', (ctx, req) => verification.decideManualReview(ctx, idParam(req), req.body));
 
-  // ---- Personnel & credentials ---------------------------------------------
+  // ---- People (residents, employees, site staff)   // ---- Personnel & credentials --------------------------------------------- access cards --------------
   get('/personnel', (ctx, req) => personnel.listPersonnel(ctx, req.query));
-  get('/personnel/units', (ctx) => personnel.listUnits(ctx));
+  get('/personnel/departments', (ctx) => personnel.listStaffDepartments(ctx));
   post('/personnel', (ctx, req) => personnel.createPersonnel(ctx, req.body));
   get('/personnel/:id', (ctx, req) => personnel.getPersonnel(ctx, idParam(req)));
   patch('/personnel/:id', (ctx, req) => personnel.updatePersonnel(ctx, idParam(req), req.body));

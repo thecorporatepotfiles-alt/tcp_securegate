@@ -1,6 +1,6 @@
 /**
  * Time-zone helpers. Calendar dates and permitted-hour windows are evaluated
- * in the establishment's configured time zone, while all stored instants are UTC.
+ * in the organization's configured time zone, while all stored instants are UTC.
  */
 
 interface ZonedParts {

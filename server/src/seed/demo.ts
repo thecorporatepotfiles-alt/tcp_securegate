@@ -146,6 +146,8 @@ const VISITOR_COMPANIES = ['Orbit Software Pvt Ltd (Demo)', 'Sunrise Medical Sup
 const CAR_BODIES = ['Hatchback', 'Sedan', 'Compact SUV', 'SUV', 'MPV', 'Electric hatchback'];
 const TWO_WHEELERS = ['Scooter', 'Motorcycle', 'Electric scooter'];
 const COLOURS = ['White', 'Silver', 'Grey', 'Red', 'Blue', 'Black'];
+/** No I, O, Q or Z, so seeded plates never collide with the ZZ/QQ plates tests register. */
+const PLATE_LETTERS = [...'ABCDEFGHJKLMNPRSTUVWXY'];
 
 interface SiteRec {
   id: number;
@@ -181,6 +183,8 @@ interface PersonRec {
   cardId: number | null;
   cardNumber: string | null;
   featured: boolean;
+  /** Also authorized at another site. */
+  crossSite: boolean;
   nightShift: boolean;
   shop: boolean;
 }
@@ -201,7 +205,7 @@ const FEATURED_UNITS: Record<string, FeaturedUnit> = {
     members: [['Ananya Mehta', 'Owner', true], ['Rohan Mehta', 'Family member', true], ['Diya Mehta', 'Family member', false], ['Vivaan Mehta', 'Family member', false]],
     minPeople: 4,
   },
-  'GMR:A-1205': { occupant: 'Nair family', surname: 'Nair', tenure: 'Owner', members: [['Rakesh Nair', 'Owner', true], ['Smita Nair', 'Family member', true]], minPeople: 2 },
+  'GMR:A-1203': { occupant: 'Nair family', surname: 'Nair', tenure: 'Owner', members: [['Rakesh Nair', 'Owner', true], ['Smita Nair', 'Family member', true]], minPeople: 2 },
   'GMR:B-0703': { occupant: 'Qureshi family', surname: 'Qureshi', tenure: 'Tenant', members: [['Farhan Qureshi', 'Tenant', true], ['Fatima Qureshi', 'Family member', true]], minPeople: 2 },
   'LVV:V-12': {
     occupant: 'Pillai family',
@@ -345,7 +349,6 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
       `INSERT INTO units (organization_id, location_id, block, floor, number, code, unit_type, occupant_name, status, parking_slots, notes, created_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    const usedSurnames = new Map<number, Set<string>>();
     let tenantIdx = 0;
     let shopIdx = 0;
     const slotSeq: Record<string, number> = {};
@@ -358,10 +361,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
       let tenure: 'Owner' | 'Tenant' | null = null;
       if (occupied) {
         if (unitType === 'FLAT' || unitType === 'VILLA') {
-          const taken = usedSurnames.get(site.id) ?? new Set<string>();
-          usedSurnames.set(site.id, taken);
           surname = featured?.surname ?? pick(LAST);
-          taken.add(surname);
           tenure = featured?.tenure ?? (chance(0.3) ? 'Tenant' : 'Owner');
           occupant = featured?.occupant ?? `${surname} family`;
         } else if (unitType === 'OFFICE') {
@@ -529,6 +529,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
         cardId: null,
         cardNumber: null,
         featured: !!o.featured,
+        crossSite: !!o.extraSites?.length,
         nightShift: !!o.nightShift,
         shop: o.unit?.unitType === 'SHOP',
       };
@@ -769,7 +770,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     // Daily help: cooks, maids, drivers and nannies, each serving one to four homes at one site.
     const homesAt = (site: SiteRec) => units.filter((u) => u.site === site && u.occupied && (u.unitType === 'FLAT' || u.unitType === 'VILLA'));
     addStaff({ site: GMR, company: 'Independent (Demo)', category: 'SERVICE', name: 'Sunita Devi', purpose: 'Cook', units: [unitByCode(GMR, 'A-1204')], window: ['06:30', '10:30'], days: '1111110', card: true, help: true });
-    addStaff({ site: GMR, company: 'Independent (Demo)', category: 'SERVICE', name: 'Kamala Bai', purpose: 'Maid', units: ['A-1204', 'A-1205', 'B-0703'].map((c) => unitByCode(GMR, c)), window: ['08:00', '12:00'], days: '1111111', help: true });
+    addStaff({ site: GMR, company: 'Independent (Demo)', category: 'SERVICE', name: 'Kamala Bai', purpose: 'Maid', units: ['A-1204', 'A-1203', 'B-0703'].map((c) => unitByCode(GMR, c)), window: ['08:00', '12:00'], days: '1111111', help: true });
     addStaff({ site: LVV, company: 'Independent (Demo)', category: 'SERVICE', name: 'Ramesh Kumar', purpose: 'Driver', units: [unitByCode(LVV, 'V-12')], window: ['07:30', '20:30'], days: '1111110', card: true, help: true });
     const helpTotal = Math.max(12, Math.round((120 * target) / 1200));
     for (let i = 0; i < helpTotal; i++) {
@@ -817,7 +818,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     const plate = () => {
       let p: string;
       do {
-        const letters = `${String.fromCharCode(65 + between(0, 24))}${String.fromCharCode(65 + between(0, 24))}`; // never ZZ / QQ-style test plates
+        const letters = `${pick(PLATE_LETTERS)}${pick(PLATE_LETTERS)}`;
         p = `DM ${pad(between(1, 99))} ${letters} ${between(1000, 9999)}`;
       } while (usedPlates.has(p));
       usedPlates.add(p);
@@ -1267,8 +1268,13 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     addPass({ site: OBP, holder: uniqueName(), org: 'Bluewave Consulting (Demo)', reason: 'External auditor working at B2-305 for two weeks', sponsor: 'B2-305', from: nowMs - D, until: nowMs + 13 * D });
     addPass({ site: PPZ, holder: uniqueName(), org: 'Fitwell Office Interiors (Demo)', reason: 'Shop fit-out at S-09', sponsor: 'S-09', from: nowMs - 4 * D, until: nowMs + 3 * D, enteredAt: nowMs - 90 * MIN });
     // A site staff member covering a shift at the sibling site, admitted on a temporary pass.
-    const movedToday = new Set(events.filter((e) => e.st === 'PERSONNEL' && e.t >= nowMs - D).map((e) => e.sid));
-    const cover = people.find((p) => p.site === GMR && p.type === 'SITE_STAFF' && p.active && p.cardId && !p.featured && !movedToday.has(p.id));
+    // Someone recorded outside with no movement in the last day, so the pass entry stays consistent with presence.
+    const lastEvent = new Map<number, E>();
+    for (const e of events) if (e.st === 'PERSONNEL' && (lastEvent.get(e.sid)?.t ?? -1) < e.t) lastEvent.set(e.sid, e);
+    const cover = people.find((p) => {
+      const last = lastEvent.get(p.id);
+      return p.site === GMR && p.type === 'SITE_STAFF' && p.active && p.cardId && !p.featured && (!last || (last.type === 'EXIT' && last.t < nowMs - D));
+    });
     if (cover) addPass({ site: LVV, holder: cover.name, org: GMR.name, reason: 'Covering a housekeeping shift at Lakeview Villas', sponsor: 'Site office', from: nowMs - 2 * D, until: nowMs + 5 * D, personnel: cover, enteredAt: nowMs - 150 * MIN });
 
     // ---- Deliveries --------------------------------------------------------------------------
@@ -1325,7 +1331,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
         insDelivery.run(
           org, reference, site.id, gate, category, company, uniqueName(), vehicleId, host, recipientName, unit.code, pick(c.desc), category === 'LARGE_ITEM' ? 1 : between(1, 3),
           status, o.expectedByHost ? 0 : 1, status === 'EXPECTED' ? iso(nowMs + 2 * H) : null, arrivedAt ? iso(arrivedAt) : null,
-          o.authorizedAt ? (o.held ? decider : decider) : null, o.authorizedAt ? iso(o.authorizedAt) : null, o.authorizedAt ? (o.held ? 'Leave at the gate' : authNote) : null,
+          o.authorizedAt ? decider : null, o.authorizedAt ? iso(o.authorizedAt) : null, o.authorizedAt ? (o.held ? 'Leave at the gate' : authNote) : null,
           o.receivedAt ? (o.held ? guard : host) : null, o.receivedAt ? (o.held ? 'Held at the gate' : resident) : null, o.receivedAt ? iso(o.receivedAt) : null,
           o.receivedAt ? (o.held ? 'Left at the gate at the resident’s request' : 'Received in good order') : null,
           o.departedAt ? iso(o.departedAt) : null, o.departedAt ? gate : null, o.reason ?? null,
@@ -1468,7 +1474,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     bump('alerts', 5);
 
     // ---- Manual review: site staff of Lakeview Villas at the Green Meadows main gate ------------
-    const wrongSite = people.find((p) => p.active && p.site === LVV && p.type === 'SITE_STAFF' && p.cardId && !p.featured);
+    const wrongSite = people.find((p) => p.active && p.site === LVV && p.type === 'SITE_STAFF' && p.cardId && !p.featured && !p.crossSite);
     if (wrongSite) {
       const attemptId = Number(
         db

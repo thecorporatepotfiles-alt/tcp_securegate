@@ -18,25 +18,25 @@ const presence = (personnelId: number) =>
 
 describe('entry–exit recording', () => {
   it('verification alone does not change status; recording does (and exit updates it)', async () => {
-    const guard = await env.as('alpha.guard');
-    const p = freshPersonnel(env.db, 'LOC-A');
+    const guard = await env.as('gm.guard');
+    const p = freshPersonnel(env.db, 'GMR');
     const before = presence(p.personnelId)?.state ?? 'NONE';
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     expect(presence(p.personnelId)?.state ?? 'NONE').toBe(before);
     const e = await record(guard, v.attemptId, 'ENTRY');
     expect(e.status).toBe(200);
     expect(e.body.event.reference).toMatch(/^EV-/);
     expect(presence(p.personnelId)?.state).toBe('INSIDE');
-    const v2 = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const v2 = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     expect(v2.allowedActions).toEqual(['EXIT']);
     await record(guard, v2.attemptId, 'EXIT');
     expect(presence(p.personnelId)?.state).toBe('OUTSIDE');
   });
 
   it('scenario 10: duplicate submissions are handled safely', async () => {
-    const guard = await env.as('alpha.guard');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const guard = await env.as('gm.guard');
+    const p = freshPersonnel(env.db, 'GMR');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     const key = 'ik-duplicate-test-0001';
     const first = await record(guard, v.attemptId, 'ENTRY', { idempotencyKey: key });
     const replay = await record(guard, v.attemptId, 'ENTRY', { idempotencyKey: key });
@@ -49,44 +49,49 @@ describe('entry–exit recording', () => {
     expect(count.n).toBe(1);
 
     // A fresh verification while inside cannot record a second entry.
-    const v2 = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const v2 = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     const dupEntry = await record(guard, v2.attemptId, 'ENTRY');
     expect(dupEntry.status).toBe(422);
   });
 
-  it('detects inconsistent state across locations and raises an alert', async () => {
-    const alphaGuard = await env.as('alpha.guard');
-    const hqGuard = await env.as('hq.guard');
-    const alpha = locationId(env.db, 'LOC-A');
-    const hq = locationId(env.db, 'HQ');
-    const row = env.db
+  it('detects inconsistent state across sites and requires manual review', async () => {
+    const gmGuard = await env.as('gm.guard');
+    const lvGuard = await env.as('lv.guard');
+    // Someone authorized at both sites run by the same office (e.g. a roving supervisor).
+    const p = freshPersonnel(env.db, 'GMR');
+    const admin = await env.as('admin');
+    expect((await admin.patch(`/personnel/${p.personnelId}`, { authorizedLocationIds: [locationId(env.db, 'LVV')] })).status).toBe(200);
+    const v = await verify(gmGuard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
+    await record(gmGuard, v.attemptId, 'ENTRY');
+    const atLvv = await verify(lvGuard, gateId(env.db, 'LVV-MAIN'), 'PERSONNEL', p.credential);
+    expect(atLvv.result).toBe('MANUAL_REVIEW_REQUIRED');
+    expect(atLvv.allowedActions).toEqual([]);
+    expect(atLvv.manualReviewEligible).toBe(true);
+  });
+
+  it('the seed includes supervisors authorized at two sites', () => {
+    const n = (env.db
       .prepare(
-        `SELECT p.id, c.credential_number AS n FROM personnel p JOIN credentials c ON c.personnel_id = p.id AND c.status = 'ACTIVE'
-         JOIN personnel_locations pl ON pl.personnel_id = p.id AND pl.location_id = ?
-         WHERE p.primary_location_id = ? AND p.status = 'ACTIVE' AND (p.access_valid_until IS NULL OR p.access_valid_until > '2027-01-01')
-         AND NOT EXISTS (SELECT 1 FROM presence pr WHERE pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id AND pr.state = 'INSIDE') LIMIT 1`,
+        `SELECT COUNT(*) AS n FROM personnel p JOIN locations l ON l.id = p.primary_location_id
+         WHERE l.code = 'GMR' AND p.person_type = 'SITE_STAFF'
+         AND EXISTS (SELECT 1 FROM personnel_locations pl JOIN locations l2 ON l2.id = pl.location_id WHERE pl.personnel_id = p.id AND l2.code = 'LVV')`,
       )
-      .get(hq, alpha) as { id: number; n: string };
-    const v = await verify(alphaGuard, gateId(env.db, 'A1'), 'PERSONNEL', row.n);
-    await record(alphaGuard, v.attemptId, 'ENTRY');
-    const atHq = await verify(hqGuard, gateId(env.db, 'HQ-G1'), 'PERSONNEL', row.n);
-    expect(atHq.result).toBe('MANUAL_REVIEW_REQUIRED');
-    expect(atHq.allowedActions).toEqual([]);
-    expect(atHq.manualReviewEligible).toBe(true);
+      .get() as { n: number }).n;
+    expect(n).toBeGreaterThanOrEqual(2);
   });
 
   it('rejects exits without a recorded entry', async () => {
-    const guard = await env.as('alpha.guard');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const guard = await env.as('gm.guard');
+    const p = freshPersonnel(env.db, 'GMR');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     const exit = await record(guard, v.attemptId, 'EXIT');
     expect(exit.status).toBe(422);
   });
 
   it('verifications expire before they can be recorded', async () => {
-    const guard = await env.as('alpha.guard');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const guard = await env.as('gm.guard');
+    const p = freshPersonnel(env.db, 'GMR');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     clock.advance(10 * 60_000);
     const late = await record(guard, v.attemptId, 'ENTRY');
     expect(late.status).toBe(422);
@@ -94,16 +99,16 @@ describe('entry–exit recording', () => {
   });
 
   it('another operator cannot record using someone else’s verification', async () => {
-    const guard = await env.as('alpha.guard');
-    const guard2 = await env.as('alpha.guard2');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const guard = await env.as('gm.guard');
+    const guard2 = await env.as('gm.guard2');
+    const p = freshPersonnel(env.db, 'GMR');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     expect((await record(guard2, v.attemptId, 'ENTRY')).status).toBe(404);
   });
 
   it('raises a repeated-failure alert', async () => {
-    const guard = await env.as('alpha.guard');
-    for (let i = 0; i < 3; i++) await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', 'RF-DEADBEEF');
+    const guard = await env.as('gm.guard');
+    for (let i = 0; i < 3; i++) await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', 'RF-DEADBEEF');
     const alert = env.db.prepare("SELECT occurrence_count FROM alerts WHERE alert_type = 'REPEATED_FAILED_VERIFICATION' AND status = 'OPEN' ORDER BY id DESC LIMIT 1").get();
     expect(alert).toBeTruthy();
   });
@@ -111,8 +116,8 @@ describe('entry–exit recording', () => {
 
 describe('manual review workflow', () => {
   it('denied verification cannot be bypassed; an authorized reviewer can approve one movement', async () => {
-    const guard = await env.as('alpha.guard');
-    const bravo = locationId(env.db, 'LOC-B');
+    const guard = await env.as('gm.guard');
+    const lvv = locationId(env.db, 'LVV');
     const cred = env.db
       .prepare(
         `SELECT c.credential_number AS n FROM credentials c JOIN personnel p ON p.id = c.personnel_id
@@ -120,18 +125,18 @@ describe('manual review workflow', () => {
          AND NOT EXISTS (SELECT 1 FROM personnel_locations pl WHERE pl.personnel_id = p.id AND pl.location_id <> ?)
          AND NOT EXISTS (SELECT 1 FROM presence pr WHERE pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id AND pr.state = 'INSIDE') LIMIT 1`,
       )
-      .get(bravo, bravo) as { n: string };
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', cred.n);
+      .get(lvv, lvv) as { n: string };
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', cred.n);
     expect(v.result).toBe('WRONG_LOCATION');
     expect((await record(guard, v.attemptId, 'ENTRY')).status).toBe(422);
 
-    const req = await guard.post('/gate/manual-reviews', { attemptId: v.attemptId, requestedAction: 'ENTRY', note: 'Attending coordination meeting' });
+    const req = await guard.post('/gate/manual-reviews', { attemptId: v.attemptId, requestedAction: 'ENTRY', note: 'Sent by the management office to help with a job today' });
     expect(req.status).toBe(200);
     expect(req.body.status).toBe('PENDING');
     expect((await record(guard, v.attemptId, 'ENTRY')).status).toBe(409);
 
-    const decide = await env.as('alpha.admin');
-    const ok = await decide.post(`/manual-reviews/${req.body.id}/decide`, { decision: 'APPROVED', note: 'Confirmed with host by phone' });
+    const decide = await env.as('gm.manager');
+    const ok = await decide.post(`/manual-reviews/${req.body.id}/decide`, { decision: 'APPROVED', note: 'Confirmed with the management office by phone' });
     expect(ok.status).toBe(200);
     const rec = await record(guard, v.attemptId, 'ENTRY');
     expect(rec.status).toBe(200);
@@ -142,29 +147,29 @@ describe('manual review workflow', () => {
   });
 
   it('blocked credentials are not eligible for manual review and requesters cannot decide their own review', async () => {
-    const guard = await env.as('alpha.guard');
+    const guard = await env.as('gm.guard');
     const blocked = env.db.prepare("SELECT credential_number AS n FROM credentials WHERE status = 'BLOCKED' LIMIT 1").get() as { n: string };
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', blocked.n);
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', blocked.n);
     expect(v.manualReviewEligible).toBe(false);
     const req = await guard.post('/gate/manual-reviews', { attemptId: v.attemptId, requestedAction: 'ENTRY', note: 'Holder insists' });
     expect(req.status).toBe(422);
 
-    const admin = await env.as('alpha.admin');
+    const admin = await env.as('gm.manager');
     const pending = (await admin.get('/manual-reviews', { status: 'PENDING' })).body.items[0];
     expect(pending).toBeTruthy();
-    // The seeded pending review was requested by alpha.guard; guards lack decide permission entirely.
+    // The seeded pending review was requested by gm.guard; guards lack decide permission entirely.
     expect((await guard.post(`/manual-reviews/${pending.id}/decide`, { decision: 'APPROVED', note: 'Self approval' })).status).toBe(403);
   });
 });
 
 describe('authorized corrections preserve history', () => {
   it('voiding an event keeps the original, recomputes status and is audited', async () => {
-    const guard = await env.as('alpha.guard');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const guard = await env.as('gm.guard');
+    const p = freshPersonnel(env.db, 'GMR');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     const e = await record(guard, v.attemptId, 'ENTRY');
     expect(presence(p.personnelId)?.state).toBe('INSIDE');
-    const admin = await env.as('alpha.admin');
+    const admin = await env.as('gm.manager');
     expect((await admin.post(`/events/${e.body.event.id}/void`, {})).status).toBe(400);
     const voided = await admin.post(`/events/${e.body.event.id}/void`, { reason: 'Recorded against wrong person' });
     expect(voided.status).toBe(200);
@@ -179,16 +184,16 @@ describe('authorized corrections preserve history', () => {
   });
 
   it('a missing exit can be recorded as a marked correction entry', async () => {
-    const guard = await env.as('alpha.guard');
-    const p = freshPersonnel(env.db, 'LOC-A');
-    const v = await verify(guard, gateId(env.db, 'A1'), 'PERSONNEL', p.credential);
+    const guard = await env.as('gm.guard');
+    const p = freshPersonnel(env.db, 'GMR');
+    const v = await verify(guard, gateId(env.db, 'GMR-MAIN'), 'PERSONNEL', p.credential);
     await record(guard, v.attemptId, 'ENTRY');
-    const admin = await env.as('alpha.admin');
+    const admin = await env.as('gm.manager');
     const res = await admin.post('/corrections/missing-event', {
       subjectType: 'PERSONNEL',
       subjectId: p.personnelId,
       eventType: 'EXIT',
-      gateId: gateId(env.db, 'A1'),
+      gateId: gateId(env.db, 'GMR-MAIN'),
       reportedOccurredAt: new Date(clock.nowMs() - 60_000).toISOString(),
       reason: 'Exit not recorded during power outage (synthetic)',
     });

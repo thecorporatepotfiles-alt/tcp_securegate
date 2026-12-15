@@ -93,10 +93,10 @@ describe('marking a visitor as arrived is idempotent', () => {
   it('an approved visit notifies its host once, however often arrival is marked', async () => {
     const visit = env.db
       .prepare("SELECT id FROM visits WHERE status = 'APPROVED' AND arrived_at IS NULL AND location_id = ? ORDER BY id LIMIT 1")
-      .get(locationId(env.db, 'LOC-A')) as { id: number };
+      .get(locationId(env.db, 'GMR')) as { id: number };
     const before = counts(visit.id);
-    const guard = await env.as('alpha.guard');
-    const gate = gateId(env.db, 'A1');
+    const guard = await env.as('gm.guard');
+    const gate = gateId(env.db, 'GMR-MAIN');
 
     const first = await guard.post(`/gate/visits/${visit.id}/arrive`, { gateId: gate });
     expect(first.status).toBe(200);
@@ -114,24 +114,24 @@ describe('marking a visitor as arrived is idempotent', () => {
   });
 
   it('an approved walk-in (arrival recorded at registration) is not announced again', async () => {
-    const guard = await env.as('alpha.guard');
-    const gate = gateId(env.db, 'A1');
+    const guard = await env.as('gm.guard');
+    const gate = gateId(env.db, 'GMR-MAIN');
     const w = await guard.post('/gate/walk-in', {
       gateId: gate,
       visitor: { fullName: 'Repeat Notify Walkin', phone: '+91 90000 33333' },
-      hostUserId: userId(env.db, 'alpha.officer'),
-      purpose: 'Meeting',
-      destination: 'Admin Block',
+      hostUserId: userId(env.db, 'gm.a1204'),
+      purpose: 'Friends visiting',
+      destination: 'Flat A-1204, Tower A',
       departureTime: '16:00',
     });
     expect(w.status).toBe(200);
-    const officer = await env.as('alpha.officer');
+    const officer = await env.as('gm.a1204');
     expect((await officer.post(`/visits/${w.body.id}/acknowledge`)).status).toBe(200);
     expect((await officer.post(`/visits/${w.body.id}/approve`, {})).body.status).toBe('APPROVED');
     const before = counts(w.body.id);
     expect(before.notifications).toBe(1);
 
-    const guard2 = await env.as('alpha.guard');
+    const guard2 = await env.as('gm.guard');
     const res = await guard2.post(`/gate/visits/${w.body.id}/arrive`, { gateId: gate });
     expect(res.status).toBe(200);
     expect(counts(w.body.id)).toEqual(before);

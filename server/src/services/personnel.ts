@@ -8,23 +8,26 @@ import { likeParam, listQuery, orderBy, parse, parsePatch, zOptDate, zOptText, z
 import { maskIdentifier } from '../lib/sanitize.js';
 import { audit } from './audit.js';
 import { getPresence, subjectHistory } from './movement.js';
-import { CREDENTIAL_STATUSES, CREDENTIAL_TYPES, type CredentialStatus } from '../../../shared/constants.js';
+import { CREDENTIAL_STATUSES, CREDENTIAL_TYPES, PERSON_TYPES, PERSON_TYPES_WITH_UNIT, type CredentialStatus, type PersonType } from '../../../shared/constants.js';
 
 // ---------------------------------------------------------------------------
-// Personnel directory
+// People: residents, employees and site staff (table `personnel`)
 // ---------------------------------------------------------------------------
 
-const PERSONNEL_SELECT = `SELECT p.id, p.service_number AS serviceNumber, p.full_name AS fullName, p.rank, p.designation, p.unit, p.department,
+// rank and unit (free text) are legacy columns that are never read or written.
+const PERSONNEL_SELECT = `SELECT p.id, p.member_code AS memberCode, p.full_name AS fullName, p.person_type AS personType, p.unit_id AS unitId,
+    un.code AS unitCode, un.block AS unitBlock, un.occupant_name AS unitOccupant, p.relationship, p.designation, p.department,
     p.primary_location_id AS locationId, l.name AS locationName, p.status, p.status_reason AS statusReason,
     p.access_valid_from AS accessValidFrom, p.access_valid_until AS accessValidUntil, p.notes, p.created_at AS createdAt, p.updated_at AS updatedAt,
     (SELECT c.credential_number FROM credentials c WHERE c.personnel_id = p.id AND c.status = 'ACTIVE' AND c.is_temporary = 0) AS activeCredential,
     pr.state AS presenceState, pr.since AS presenceSince, pl.name AS presenceLocation
   FROM personnel p
   JOIN locations l ON l.id = p.primary_location_id
+  LEFT JOIN units un ON un.id = p.unit_id
   LEFT JOIN presence pr ON pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id
   LEFT JOIN locations pl ON pl.id = pr.location_id`;
 
-/** Personnel are visible when assigned to, or authorized for, a location in the actor's scope. */
+/** People are visible when assigned to, or authorized for, a site in the actor's scope. */
 function visibleClause(ids: number[]) {
   const a = sqlIn('p.primary_location_id', ids);
   const b = sqlIn('pl2.location_id', ids);
@@ -37,7 +40,9 @@ function visibleClause(ids: number[]) {
 const personnelListQuery = listQuery.extend({
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   presence: z.enum(['INSIDE', 'OUTSIDE']).optional(),
-  unit: z.string().max(120).optional(),
+  personType: z.enum(PERSON_TYPES).optional(),
+  unitId: z.coerce.number().int().positive().optional(),
+  department: z.string().trim().max(120).optional(),
   credential: z.enum(['ASSIGNED', 'NONE']).optional(),
 });
 
@@ -51,9 +56,17 @@ export function listPersonnel(ctx: Ctx, raw: unknown): Page<Record<string, unkno
     where.push('p.status = ?');
     params.push(q.status);
   }
-  if (q.unit) {
-    where.push('p.unit = ?');
-    params.push(q.unit);
+  if (q.personType) {
+    where.push('p.person_type = ?');
+    params.push(q.personType);
+  }
+  if (q.unitId) {
+    where.push('p.unit_id = ?');
+    params.push(q.unitId);
+  }
+  if (q.department) {
+    where.push('p.department = ?');
+    params.push(q.department);
   }
   if (q.presence === 'INSIDE') where.push("pr.state = 'INSIDE'");
   if (q.presence === 'OUTSIDE') where.push("(pr.state IS NULL OR pr.state = 'OUTSIDE')");
@@ -62,20 +75,23 @@ export function listPersonnel(ctx: Ctx, raw: unknown): Page<Record<string, unkno
   if (q.q) {
     const like = likeParam(q.q);
     where.push(
-      "(p.full_name LIKE ? ESCAPE '\\' OR p.service_number LIKE ? ESCAPE '\\' OR p.unit LIKE ? ESCAPE '\\' OR p.department LIKE ? ESCAPE '\\' OR p.id IN (SELECT c.personnel_id FROM credentials c WHERE c.organization_id = ? AND c.credential_number = ?))",
+      "(p.full_name LIKE ? ESCAPE '\\' OR p.member_code LIKE ? ESCAPE '\\' OR un.code LIKE ? ESCAPE '\\' OR un.occupant_name LIKE ? ESCAPE '\\' OR p.department LIKE ? ESCAPE '\\' OR p.id IN (SELECT c.personnel_id FROM credentials c WHERE c.organization_id = ? AND c.credential_number = ?))",
     );
-    params.push(like, like, like, like, ctx.actor.orgId, q.q);
+    params.push(like, like, like, like, like, ctx.actor.orgId, q.q);
   }
   const whereSql = where.join(' AND ');
   const order = orderBy(
     q.sort,
     q.dir,
-    { name: 'p.full_name', serviceNumber: 'p.service_number', unit: 'p.unit', status: 'p.status', updatedAt: 'p.updated_at', location: 'l.name' },
+    { name: 'p.full_name', memberCode: 'p.member_code', unit: 'un.code', personType: 'p.person_type', status: 'p.status', updatedAt: 'p.updated_at', location: 'l.name' },
     'p.full_name ASC',
   );
   const total = (
     ctx.db
-      .prepare(`SELECT COUNT(*) AS n FROM personnel p LEFT JOIN presence pr ON pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id WHERE ${whereSql}`)
+      .prepare(
+        `SELECT COUNT(*) AS n FROM personnel p LEFT JOIN units un ON un.id = p.unit_id
+         LEFT JOIN presence pr ON pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id WHERE ${whereSql}`,
+      )
       .get(...params) as { n: number }
   ).n;
   const items = (ctx.db
@@ -89,12 +105,12 @@ export function listPersonnel(ctx: Ctx, raw: unknown): Page<Record<string, unkno
 
 function loadPersonnel(ctx: Ctx, id: number): Record<string, any> {
   const p = ctx.db.prepare(`${PERSONNEL_SELECT} WHERE p.id = ? AND p.organization_id = ?`).get(id, ctx.actor.orgId) as Record<string, any> | undefined;
-  if (!p) throw notFound('Personnel record');
+  if (!p) throw notFound('Person');
   const authorized = ctx.db
     .prepare('SELECT l.id, l.name, l.code FROM personnel_locations pl JOIN locations l ON l.id = pl.location_id WHERE pl.personnel_id = ? ORDER BY l.name')
     .all(id) as { id: number; name: string; code: string }[];
   const visible = ctx.actor.locationIds.includes(p.locationId) || authorized.some((l) => ctx.actor.locationIds.includes(l.id));
-  if (!visible) throw notFound('Personnel record');
+  if (!visible) throw notFound('Person');
   return { ...p, authorizedLocations: authorized };
 }
 
@@ -112,11 +128,13 @@ export function getPersonnel(ctx: Ctx, id: number) {
 }
 
 const personnelSchema = z.object({
-  serviceNumber: z.string().trim().min(3).max(30).regex(/^[A-Za-z0-9-/]+$/, 'Letters, digits, - and / only'),
+  memberCode: z.string().trim().min(3).max(30).regex(/^[A-Za-z0-9-/]+$/, 'Letters, digits, - and / only'),
   fullName: zText(120),
-  rank: zOptText(40),
+  personType: z.enum(PERSON_TYPES),
+  // Residents and employees belong to a unit at their primary site; site staff have none.
+  unitId: z.coerce.number().int().positive().optional().nullable(),
+  relationship: zOptText(60),
   designation: zOptText(80),
-  unit: zOptText(120),
   department: zOptText(120),
   locationId: z.coerce.number().int().positive(),
   authorizedLocationIds: z.array(z.coerce.number().int().positive()).max(10).default([]),
@@ -129,6 +147,19 @@ function validateDates(from?: string | null, until?: string | null) {
   if (from && until && until < from) throw badRequest('Access valid-until must be on or after valid-from');
 }
 
+/** Residents and employees need a unit at their primary site; site staff must not have one. */
+function validateUnit(db: DB, orgId: number, personType: PersonType, unitId: number | null | undefined, locationId: number) {
+  if (!PERSON_TYPES_WITH_UNIT.includes(personType)) {
+    if (unitId) throw badRequest('Site staff are not assigned to a unit; use the team (department) instead.');
+    return;
+  }
+  if (!unitId) throw badRequest(`Select the unit of this ${personType === 'RESIDENT' ? 'resident' : 'employee'}.`);
+  // One message whether the unit is missing or at another site, so other sites' units are not disclosed.
+  if (!db.prepare('SELECT 1 FROM units WHERE id = ? AND organization_id = ? AND location_id = ?').get(unitId, orgId, locationId)) {
+    throw badRequest('The unit must be a unit at the person’s site.');
+  }
+}
+
 function setAuthorizedLocations(db: DB, personnelId: number, primary: number, ids: number[]) {
   db.prepare('DELETE FROM personnel_locations WHERE personnel_id = ?').run(personnelId);
   const ins = db.prepare('INSERT OR IGNORE INTO personnel_locations (personnel_id, location_id) VALUES (?, ?)');
@@ -138,27 +169,30 @@ function setAuthorizedLocations(db: DB, personnelId: number, primary: number, id
 export function createPersonnel(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'personnel.manage');
   const input = parse(personnelSchema, body);
-  assertInScope(ctx.actor, input.locationId, 'Location');
+  assertInScope(ctx.actor, input.locationId, 'Site');
   // Access may only be granted for locations the administrator is responsible for.
   for (const l of input.authorizedLocationIds) scopeIds(ctx.actor, l);
   validateDates(input.accessValidFrom, input.accessValidUntil);
+  validateUnit(ctx.db, ctx.actor.orgId, input.personType, input.unitId, input.locationId);
+  const memberCode = input.memberCode.toUpperCase();
   return ctx.db.transaction(() => {
-    const dup = ctx.db.prepare('SELECT id FROM personnel WHERE organization_id = ? AND service_number = ?').get(ctx.actor.orgId, input.serviceNumber);
-    if (dup) throw conflict(`Personnel ID ${input.serviceNumber} already exists.`, 'DUPLICATE_PERSONNEL_ID');
+    const dup = ctx.db.prepare('SELECT id FROM personnel WHERE organization_id = ? AND member_code = ?').get(ctx.actor.orgId, memberCode);
+    if (dup) throw conflict(`Member ID ${memberCode} already exists.`, 'DUPLICATE_MEMBER_CODE');
     const now = clock.nowIso();
     const info = ctx.db
       .prepare(
-        `INSERT INTO personnel (organization_id, service_number, full_name, rank, designation, unit, department, primary_location_id, status,
+        `INSERT INTO personnel (organization_id, member_code, full_name, person_type, unit_id, relationship, designation, department, primary_location_id, status,
            access_valid_from, access_valid_until, notes, created_by, updated_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         ctx.actor.orgId,
-        input.serviceNumber.toUpperCase(),
+        memberCode,
         input.fullName,
-        input.rank,
+        input.personType,
+        input.unitId ?? null,
+        input.relationship,
         input.designation,
-        input.unit,
         input.department,
         input.locationId,
         input.accessValidFrom ?? null,
@@ -175,29 +209,37 @@ export function createPersonnel(ctx: Ctx, body: unknown) {
       action: 'personnel.create',
       entityType: 'personnel',
       entityId: id,
-      entityRef: input.serviceNumber.toUpperCase(),
+      entityRef: memberCode,
       locationId: input.locationId,
-      metadata: { unit: input.unit, authorizedLocations: input.authorizedLocationIds },
+      metadata: { personType: input.personType, unitId: input.unitId ?? null, authorizedLocations: input.authorizedLocationIds },
     });
     return getPersonnel(ctx, id);
   })();
 }
 
-const updateSchema = personnelSchema.omit({ serviceNumber: true }).partial();
+const updateSchema = personnelSchema.omit({ memberCode: true }).partial();
 
 export function updatePersonnel(ctx: Ctx, id: number, body: unknown) {
   requirePerm(ctx.actor, 'personnel.manage');
   const input = parsePatch(updateSchema, body);
   return ctx.db.transaction(() => {
     const existing = loadPersonnel(ctx, id);
-    assertInScope(ctx.actor, existing.locationId, 'Personnel record');
-    if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Location');
+    assertInScope(ctx.actor, existing.locationId, 'Person');
+    if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Site');
     validateDates(input.accessValidFrom ?? existing.accessValidFrom, input.accessValidUntil ?? existing.accessValidUntil);
+    const personType: PersonType = input.personType ?? existing.personType;
+    // Becoming site staff drops the unit unless the request explicitly sets one (which is then refused).
+    let unitId: number | null = input.unitId !== undefined ? input.unitId : existing.unitId;
+    if (input.unitId === undefined && !PERSON_TYPES_WITH_UNIT.includes(personType)) unitId = null;
+    if (input.personType || input.unitId !== undefined || input.locationId) {
+      validateUnit(ctx.db, ctx.actor.orgId, personType, unitId, input.locationId ?? existing.locationId);
+    }
     const map: Record<string, unknown> = {
       full_name: input.fullName,
-      rank: input.rank,
+      person_type: input.personType,
+      unit_id: unitId !== existing.unitId ? unitId : undefined,
+      relationship: input.relationship,
       designation: input.designation,
-      unit: input.unit,
       department: input.department,
       primary_location_id: input.locationId,
       access_valid_from: input.accessValidFrom,
@@ -229,7 +271,7 @@ export function updatePersonnel(ctx: Ctx, id: number, body: unknown) {
       action: 'personnel.update',
       entityType: 'personnel',
       entityId: id,
-      entityRef: existing.serviceNumber,
+      entityRef: existing.memberCode,
       locationId: existing.locationId,
       metadata: { changedFields: changed.map(([k]) => k), authorizedLocationsChanged: !!input.authorizedLocationIds },
     });
@@ -247,7 +289,7 @@ export function setPersonnelStatus(ctx: Ctx, id: number, body: unknown) {
   const input = parse(statusSchema, body);
   return ctx.db.transaction(() => {
     const p = loadPersonnel(ctx, id);
-    assertInScope(ctx.actor, p.locationId, 'Personnel record');
+    assertInScope(ctx.actor, p.locationId, 'Person');
     if (p.status === input.status) throw conflict(`Record is already ${input.status.toLowerCase()}.`, 'NO_CHANGE');
     ctx.db.prepare('UPDATE personnel SET status = ?, status_reason = ?, updated_by = ?, updated_at = ? WHERE id = ?').run(
       input.status,
@@ -260,7 +302,7 @@ export function setPersonnelStatus(ctx: Ctx, id: number, body: unknown) {
       action: input.status === 'ACTIVE' ? 'personnel.activate' : 'personnel.deactivate',
       entityType: 'personnel',
       entityId: id,
-      entityRef: p.serviceNumber,
+      entityRef: p.memberCode,
       locationId: p.locationId,
       metadata: { reason: input.reason, presence: getPresence(ctx.db, 'PERSONNEL', id)?.state ?? 'NONE' },
     });
@@ -268,12 +310,15 @@ export function setPersonnelStatus(ctx: Ctx, id: number, body: unknown) {
   })();
 }
 
-export function listUnits(ctx: Ctx) {
+/** Teams (departments) of site staff in scope, for filters and form suggestions. */
+export function listStaffDepartments(ctx: Ctx) {
   requirePerm(ctx.actor, 'personnel.view');
   const scope = sqlIn('primary_location_id', ctx.actor.locationIds);
   return (ctx.db
-    .prepare(`SELECT DISTINCT unit FROM personnel WHERE organization_id = ? AND unit IS NOT NULL AND ${scope.sql} ORDER BY unit`)
-    .all(ctx.actor.orgId, ...scope.params) as { unit: string }[]).map((r) => r.unit);
+    .prepare(
+      `SELECT DISTINCT department FROM personnel WHERE organization_id = ? AND person_type = 'SITE_STAFF' AND department IS NOT NULL AND ${scope.sql} ORDER BY department`,
+    )
+    .all(ctx.actor.orgId, ...scope.params) as { department: string }[]).map((r) => r.department);
 }
 
 export function lookupPersonnel(ctx: Ctx, q: string) {
@@ -283,11 +328,13 @@ export function lookupPersonnel(ctx: Ctx, q: string) {
   const like = likeParam(q.trim());
   return ctx.db
     .prepare(
-      `SELECT p.id, p.service_number AS serviceNumber, TRIM(COALESCE(p.rank || ' ', '') || p.full_name) AS name, p.unit, p.status
-       FROM personnel p WHERE p.organization_id = ? AND ${vis.sql} AND (p.full_name LIKE ? ESCAPE '\\' OR p.service_number LIKE ? ESCAPE '\\')
+      `SELECT p.id, p.member_code AS memberCode, p.full_name AS name, p.person_type AS personType, p.unit_id AS unitId, un.code AS unitCode,
+              p.department, p.status
+       FROM personnel p LEFT JOIN units un ON un.id = p.unit_id
+       WHERE p.organization_id = ? AND ${vis.sql} AND (p.full_name LIKE ? ESCAPE '\\' OR p.member_code LIKE ? ESCAPE '\\' OR un.code LIKE ? ESCAPE '\\')
        ORDER BY p.full_name LIMIT 10`,
     )
-    .all(ctx.actor.orgId, ...vis.params, like, like);
+    .all(ctx.actor.orgId, ...vis.params, like, like, like);
 }
 
 // ---------------------------------------------------------------------------
@@ -296,9 +343,9 @@ export function lookupPersonnel(ctx: Ctx, q: string) {
 
 const CRED_SELECT = `SELECT c.id, c.credential_number AS credentialNumber, c.credential_type AS credentialType, c.holder_type AS holderType,
     c.personnel_id AS personnelId, c.contractor_id AS contractorId,
-    COALESCE((SELECT TRIM(COALESCE(p.rank || ' ', '') || p.full_name) FROM personnel p WHERE p.id = c.personnel_id),
+    COALESCE((SELECT p.full_name FROM personnel p WHERE p.id = c.personnel_id),
              (SELECT k.full_name FROM contractors k WHERE k.id = c.contractor_id)) AS holderName,
-    COALESCE((SELECT p.service_number FROM personnel p WHERE p.id = c.personnel_id),
+    COALESCE((SELECT p.member_code FROM personnel p WHERE p.id = c.personnel_id),
              (SELECT k.reference FROM contractors k WHERE k.id = c.contractor_id)) AS holderReference,
     COALESCE((SELECT p.primary_location_id FROM personnel p WHERE p.id = c.personnel_id),
              (SELECT k.location_id FROM contractors k WHERE k.id = c.contractor_id)) AS locationId,
@@ -409,13 +456,13 @@ const assignSchema = z.object({
 function assertHolder(ctx: Ctx, holderType: 'PERSONNEL' | 'CONTRACTOR', holderId: number) {
   const row =
     holderType === 'PERSONNEL'
-      ? (ctx.db.prepare('SELECT primary_location_id AS locationId, status, service_number AS ref FROM personnel WHERE id = ? AND organization_id = ?').get(holderId, ctx.actor.orgId) as
+      ? (ctx.db.prepare('SELECT primary_location_id AS locationId, status, member_code AS ref FROM personnel WHERE id = ? AND organization_id = ?').get(holderId, ctx.actor.orgId) as
           | { locationId: number; status: string; ref: string }
           | undefined)
       : (ctx.db.prepare('SELECT location_id AS locationId, status, reference AS ref FROM contractors WHERE id = ? AND organization_id = ?').get(holderId, ctx.actor.orgId) as
           | { locationId: number; status: string; ref: string }
           | undefined);
-  if (!row) throw notFound(holderType === 'PERSONNEL' ? 'Personnel record' : 'Contractor');
+  if (!row) throw notFound(holderType === 'PERSONNEL' ? 'Person' : 'Staff or vendor record');
   assertInScope(ctx.actor, row.locationId, 'Holder');
   if (row.status !== 'ACTIVE') throw unprocessable('Credentials can only be assigned to active records.', 'HOLDER_INACTIVE');
   return row;

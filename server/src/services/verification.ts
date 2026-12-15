@@ -18,6 +18,9 @@ import { subjectNameSql } from './subjects.js';
 import {
   CONTRACTOR_CATEGORY_LABEL,
   EVENT_TYPES,
+  PERSON_TYPE_LABEL,
+  TEMP_HOLDER_TYPE_LABEL,
+  VEHICLE_OWNER_TYPE_LABEL,
   GATE_MODES,
   MANUAL_REVIEW_STATUSES,
   RESULT_INFO,
@@ -26,8 +29,11 @@ import {
   type EventType,
   type GateMode,
   type RegisterCategory,
+  type PersonType,
   type ResultCode,
   type SubjectType,
+  type TempHolderType,
+  type VehicleOwnerType,
 } from '../../../shared/constants.js';
 
 export interface GateRow {
@@ -117,7 +123,7 @@ const fmtDate = (iso: string | null, tz: string) => {
 };
 
 // ---------------------------------------------------------------------------
-// Credential & personnel
+// Access cards & people (residents, employees, site staff)
 // ---------------------------------------------------------------------------
 
 interface CredentialRow {
@@ -136,20 +142,20 @@ interface CredentialRow {
 function credentialFailure(c: CredentialRow, nowMs: number): { result: ResultCode; message: string } | null {
   switch (c.status) {
     case 'BLOCKED':
-      return { result: 'BLOCKED_CREDENTIAL', message: 'This credential has been blocked. Do not admit; follow established procedure.' };
+      return { result: 'BLOCKED_CREDENTIAL', message: 'This card has been blocked. Do not admit; contact the site office.' };
     case 'LOST':
-      return { result: 'LOST_CREDENTIAL', message: 'This credential has been reported lost. Do not admit; follow established procedure.' };
+      return { result: 'LOST_CREDENTIAL', message: 'This card has been reported lost. Do not admit; contact the site office.' };
     case 'INACTIVE':
     case 'REPLACED':
-      return { result: 'INACTIVE_CREDENTIAL', message: `This credential is ${c.status === 'REPLACED' ? 'replaced' : 'inactive'} and no longer valid.` };
+      return { result: 'INACTIVE_CREDENTIAL', message: `This card is ${c.status === 'REPLACED' ? 'replaced' : 'inactive'} and no longer valid.` };
     case 'EXPIRED':
-      return { result: 'EXPIRED_CREDENTIAL', message: 'This credential has expired.' };
+      return { result: 'EXPIRED_CREDENTIAL', message: 'This card has expired.' };
   }
   if (c.valid_until && new Date(c.valid_until).getTime() <= nowMs) {
-    return { result: 'EXPIRED_CREDENTIAL', message: `This credential expired on ${c.valid_until.slice(0, 10)}.` };
+    return { result: 'EXPIRED_CREDENTIAL', message: `This card expired on ${c.valid_until.slice(0, 10)}.` };
   }
   if (new Date(c.valid_from).getTime() > nowMs) {
-    return { result: 'NOT_YET_VALID', message: 'This credential is not yet valid.' };
+    return { result: 'NOT_YET_VALID', message: 'This card is not yet valid.' };
   }
   return null;
 }
@@ -157,17 +163,22 @@ function credentialFailure(c: CredentialRow, nowMs: number): { result: ResultCod
 function personnelDisplay(db: DB, personnelId: number, cred: CredentialRow | null) {
   const p = db
     .prepare(
-      `SELECT p.*, l.name AS location_name FROM personnel p JOIN locations l ON l.id = p.primary_location_id WHERE p.id = ?`,
+      `SELECT p.id, p.full_name, p.member_code, p.person_type, p.relationship, p.designation, p.department, p.status, p.primary_location_id,
+              p.access_valid_from, p.access_valid_until, l.name AS location_name, un.code AS unit_code, un.occupant_name AS unit_occupant
+       FROM personnel p JOIN locations l ON l.id = p.primary_location_id LEFT JOIN units un ON un.id = p.unit_id WHERE p.id = ?`,
     )
     .get(personnelId) as Record<string, any>;
+  const type = PERSON_TYPE_LABEL[p.person_type as PersonType];
   const lines: DetailLine[] = [
-    { label: 'Rank / designation', value: [p.rank, p.designation].filter(Boolean).join(' · ') || '—' },
-    { label: 'Unit / department', value: [p.unit, p.department].filter(Boolean).join(' · ') || '—' },
-    { label: 'Assigned location', value: p.location_name },
+    { label: 'Type', value: [type, p.relationship].filter(Boolean).join(' · ') },
+    p.unit_code
+      ? { label: 'Unit', value: [p.unit_code, p.unit_occupant].filter(Boolean).join(' · ') }
+      : { label: 'Team', value: [p.department, p.designation].filter(Boolean).join(' · ') || '—' },
+    { label: 'Site', value: p.location_name },
   ];
-  if (cred) lines.push({ label: 'Credential', value: `${cred.is_temporary ? 'Temporary · ' : ''}${maskIdentifier(cred.credential_number)}` });
+  if (cred) lines.push({ label: 'Card / tag', value: `${cred.is_temporary ? 'Temporary · ' : ''}${maskIdentifier(cred.credential_number)}` });
   if (p.access_valid_until) lines.push({ label: 'Access valid until', value: p.access_valid_until });
-  return { person: p, display: { name: [p.rank, p.full_name].filter(Boolean).join(' '), reference: p.service_number, subtitle: 'Personnel', lines } };
+  return { person: p, display: { name: p.full_name, reference: p.member_code, subtitle: type, lines } };
 }
 
 function resolvePersonnel(db: DB, orgId: number, gate: GateRow, input: string, tz: string, credential?: CredentialRow): Resolution {
@@ -176,26 +187,26 @@ function resolvePersonnel(db: DB, orgId: number, gate: GateRow, input: string, t
     credential ??
     (db.prepare('SELECT * FROM credentials WHERE organization_id = ? AND credential_number = ?').get(orgId, input) as CredentialRow | undefined);
   if (!cred) {
-    const person = db.prepare('SELECT id FROM personnel WHERE organization_id = ? AND service_number = ?').get(orgId, input) as { id: number } | undefined;
+    const person = db.prepare('SELECT id FROM personnel WHERE organization_id = ? AND member_code = ?').get(orgId, input) as { id: number } | undefined;
     if (person) {
       const { display } = personnelDisplay(db, person.id, null);
       return {
         result: 'MANUAL_REVIEW_REQUIRED',
-        message: 'No credential presented. Identification by personnel ID alone requires manual review.',
+        message: 'No card presented. Identification by member ID alone requires manual review.',
         subjectType: 'PERSONNEL',
         subjectId: person.id,
         category: 'PERSONNEL',
         display,
       };
     }
-    return { result: 'INVALID_CREDENTIAL', message: 'Credential not recognised.' };
+    return { result: 'INVALID_CREDENTIAL', message: 'Card not recognised.' };
   }
   if (cred.holder_type === 'CONTRACTOR') return resolveContractorRecord(db, gate, cred.contractor_id!, tz, cred);
 
   const { person, display } = personnelDisplay(db, cred.personnel_id!, cred);
   const base: Resolution = {
     result: 'VERIFIED',
-    message: 'Credential and personnel record are valid for this location.',
+    message: 'Card and record are valid for this site.',
     subjectType: 'PERSONNEL',
     subjectId: person.id,
     category: 'PERSONNEL',
@@ -205,7 +216,7 @@ function resolvePersonnel(db: DB, orgId: number, gate: GateRow, input: string, t
   const credFail = credentialFailure(cred, nowMs);
   if (credFail) return { ...base, ...credFail, exitOnlyEligible: EXIT_PERMITTED_ON.includes(credFail.result) };
   if (person.status !== 'ACTIVE') {
-    return { ...base, result: 'INACTIVE_PERSONNEL', message: 'The personnel record is inactive.', exitOnlyEligible: true };
+    return { ...base, result: 'INACTIVE_PERSONNEL', message: 'This person’s record is inactive.', exitOnlyEligible: true };
   }
   const today = localDate(clock.now(), tz);
   if (person.access_valid_until && today > person.access_valid_until) {
@@ -222,7 +233,7 @@ function resolvePersonnel(db: DB, orgId: number, gate: GateRow, input: string, t
 }
 
 // ---------------------------------------------------------------------------
-// Contractors, vendors & service personnel
+// Staff & vendors: daily help, vendors and contractors
 // ---------------------------------------------------------------------------
 
 function resolveContractorRecord(db: DB, gate: GateRow, contractorId: number, tz: string, cred?: CredentialRow): Resolution {
@@ -233,17 +244,17 @@ function resolveContractorRecord(db: DB, gate: GateRow, contractorId: number, tz
     )
     .get(contractorId) as Record<string, any>;
   const lines: DetailLine[] = [
-    { label: 'Organization', value: c.company_name },
+    { label: 'Agency / company', value: c.company_name },
     { label: 'Category', value: CONTRACTOR_CATEGORY_LABEL[c.category as keyof typeof CONTRACTOR_CATEGORY_LABEL] },
-    { label: 'Sponsoring department', value: c.sponsoring_department },
-    { label: 'Assignment', value: c.purpose },
-    { label: 'Authorized location', value: c.location_name },
+    { label: 'Sponsor', value: c.sponsoring_department },
+    { label: 'Work', value: c.purpose },
+    { label: 'Site', value: c.location_name },
     { label: 'Validity', value: `${c.valid_from} to ${c.valid_until}` },
     { label: 'Permitted hours', value: `${c.window_start}–${c.window_end} (${daysLabel(c.allowed_days)})` },
   ];
   const base: Resolution = {
     result: 'VERIFIED',
-    message: 'Contractor access is valid for this location and time.',
+    message: 'Access is valid for this site and time.',
     subjectType: 'CONTRACTOR',
     subjectId: c.id,
     category: c.category,
@@ -259,7 +270,7 @@ function resolveContractorRecord(db: DB, gate: GateRow, contractorId: number, tz
     return {
       ...base,
       result: 'INACTIVE_RECORD',
-      message: c.status !== 'ACTIVE' ? `Contractor record is ${String(c.status).toLowerCase()}.` : 'The contractor organization is inactive.',
+      message: c.status !== 'ACTIVE' ? `This record is ${String(c.status).toLowerCase()}.` : 'The agency or company is inactive.',
       exitOnlyEligible: true,
     };
   }
@@ -292,9 +303,9 @@ function daysLabel(mask: string): string {
 function resolveContractor(db: DB, orgId: number, gate: GateRow, input: string, tz: string, secret: string): Resolution {
   if (looksLikeAccessToken(input)) {
     const parsed = parseAccessToken(input, secret);
-    if (parsed.kind !== 'CONTRACTOR') return { result: 'INVALID_PASS', message: 'The scanned code is not a valid contractor pass.' };
+    if (parsed.kind !== 'CONTRACTOR') return { result: 'INVALID_PASS', message: 'The scanned code is not a valid staff or vendor pass.' };
     const row = db.prepare('SELECT id FROM contractors WHERE organization_id = ? AND access_nonce = ?').get(orgId, parsed.nonce) as { id: number } | undefined;
-    if (!row) return { result: 'INVALID_PASS', message: 'The scanned contractor pass is not recognised.' };
+    if (!row) return { result: 'INVALID_PASS', message: 'The scanned staff or vendor pass is not recognised.' };
     return resolveContractorRecord(db, gate, row.id, tz);
   }
   const upper = input.toUpperCase();
@@ -303,7 +314,7 @@ function resolveContractor(db: DB, orgId: number, gate: GateRow, input: string, 
   const cred = db.prepare('SELECT * FROM credentials WHERE organization_id = ? AND credential_number = ?').get(orgId, input) as CredentialRow | undefined;
   if (cred?.holder_type === 'CONTRACTOR') return resolveContractorRecord(db, gate, cred.contractor_id!, tz, cred);
   if (cred?.holder_type === 'PERSONNEL') return resolvePersonnel(db, orgId, gate, input, tz, cred);
-  return { result: 'INVALID_CREDENTIAL', message: 'No contractor record or credential matches this reference.' };
+  return { result: 'INVALID_CREDENTIAL', message: 'No staff or vendor record or card matches this reference.' };
 }
 
 // ---------------------------------------------------------------------------
@@ -345,11 +356,11 @@ function resolveVisitor(db: DB, orgId: number, gate: GateRow, input: string, tz:
     | undefined;
   const pass = scannedPass ? (db.prepare('SELECT * FROM visit_passes WHERE id = ?').get(scannedPass.id) as Record<string, any>) : activePass;
   const lines: DetailLine[] = [
-    { label: 'Organization', value: v.company || '—' },
+    { label: 'Company', value: v.company || '—' },
     { label: 'Host', value: v.host_name },
     { label: 'Destination', value: v.destination },
     { label: 'Purpose', value: v.purpose },
-    { label: 'Approved location', value: v.location_name },
+    { label: 'Site', value: v.location_name },
     { label: 'Valid', value: pass ? `${fmtDate(pass.valid_from, tz)} → ${fmtDate(pass.valid_until, tz)}` : 'No pass issued' },
   ];
   if (v.vehicle_registration) lines.push({ label: 'Vehicle', value: v.vehicle_registration });
@@ -374,20 +385,20 @@ function resolveVisitor(db: DB, orgId: number, gate: GateRow, input: string, tz:
     case 'CANCELLED':
       return { ...base, result: 'CANCELLED_PASS', message: 'This visit has been cancelled.' };
     case 'REJECTED':
-      return { ...base, result: 'NOT_APPROVED', message: 'This visit request was rejected.' };
+      return { ...base, result: 'NOT_APPROVED', message: 'This visit was declined.' };
     case 'EXPIRED':
       return { ...base, result: 'EXPIRED_PASS', message: 'This visit has expired.' };
     case 'EXPECTED':
     case 'ARRIVED':
     case 'HOST_NOTIFIED':
     case 'WAITING':
-      return { ...base, result: 'NOT_APPROVED', message: 'This visit is awaiting authorization. Entry is not permitted yet.' };
+      return { ...base, result: 'NOT_APPROVED', message: 'This visit is awaiting approval. Entry is not permitted yet.' };
   }
   if (!pass) {
     return {
       ...base,
       result: 'NOT_APPROVED',
-      message: v.requires_security_check && !v.security_checked_at ? 'Security verification step pending; no pass issued yet.' : 'No pass has been issued.',
+      message: v.requires_security_check && !v.security_checked_at ? 'ID check pending; no pass issued yet.' : 'No pass has been issued.',
     };
   }
   if (pass.status === 'REVOKED') return { ...base, result: 'CANCELLED_PASS', message: 'This pass has been cancelled.' };
@@ -409,19 +420,19 @@ function resolveTemporary(db: DB, orgId: number, gate: GateRow, input: string, t
   let row: Record<string, any> | undefined;
   if (looksLikeAccessToken(input)) {
     const parsed = parseAccessToken(input, secret);
-    if (parsed.kind !== 'TEMPORARY_ACCESS') return { result: 'INVALID_PASS', message: 'The scanned code is not a valid temporary access pass.' };
+    if (parsed.kind !== 'TEMPORARY_ACCESS') return { result: 'INVALID_PASS', message: 'The scanned code is not a valid temporary pass.' };
     row = db.prepare('SELECT * FROM temporary_access WHERE organization_id = ? AND access_nonce = ?').get(orgId, parsed.nonce) as Record<string, any>;
-    if (!row) return { result: 'INVALID_PASS', message: 'The scanned temporary access pass is not recognised.' };
+    if (!row) return { result: 'INVALID_PASS', message: 'The scanned temporary pass is not recognised.' };
   } else {
     row = db.prepare('SELECT * FROM temporary_access WHERE organization_id = ? AND reference = ?').get(orgId, input.toUpperCase()) as Record<string, any>;
-    if (!row) return { result: 'NOT_FOUND', message: 'No temporary access record matches this reference.' };
+    if (!row) return { result: 'NOT_FOUND', message: 'No temporary pass matches this reference.' };
   }
   const loc = db.prepare('SELECT name FROM locations WHERE id = ?').get(row.location_id) as { name: string };
   const lines: DetailLine[] = [
-    { label: 'Holder type', value: row.holder_type === 'INDIVIDUAL' ? 'Individual' : row.holder_type === 'PERSONNEL' ? 'Personnel' : 'Contractor' },
-    { label: 'Organization', value: row.holder_organization || '—' },
+    { label: 'Holder type', value: TEMP_HOLDER_TYPE_LABEL[row.holder_type as TempHolderType] },
+    { label: 'Company', value: row.holder_organization || '—' },
     { label: 'Reason', value: row.reason },
-    { label: 'Location', value: loc.name },
+    { label: 'Site', value: loc.name },
     { label: 'Valid', value: `${fmtDate(row.valid_from, tz)} → ${fmtDate(row.valid_until, tz)}` },
   ];
   let subjectType: SubjectType = 'TEMPORARY';
@@ -435,26 +446,26 @@ function resolveTemporary(db: DB, orgId: number, gate: GateRow, input: string, t
   }
   const base: Resolution = {
     result: 'VERIFIED',
-    message: 'Temporary access is valid for this location and time.',
+    message: 'Temporary pass is valid for this site and time.',
     subjectType,
     subjectId,
     category: 'TEMPORARY',
-    display: { name: row.holder_name, reference: row.reference, subtitle: 'Temporary access', lines },
+    display: { name: row.holder_name, reference: row.reference, subtitle: 'Temporary pass', lines },
     temporaryAccessId: row.id,
     contractorId: row.contractor_id ?? null,
   };
   const now = clock.nowMs();
-  if (row.status === 'REVOKED') return { ...base, result: 'REVOKED_ACCESS', message: 'This temporary access has been revoked.', exitOnlyEligible: true };
-  if (now > new Date(row.valid_until).getTime()) return { ...base, result: 'EXPIRED_ACCESS', message: `Temporary access expired at ${fmtDate(row.valid_until, tz)}.`, exitOnlyEligible: true };
+  if (row.status === 'REVOKED') return { ...base, result: 'REVOKED_ACCESS', message: 'This temporary pass has been revoked.', exitOnlyEligible: true };
+  if (now > new Date(row.valid_until).getTime()) return { ...base, result: 'EXPIRED_ACCESS', message: `Temporary pass expired at ${fmtDate(row.valid_until, tz)}.`, exitOnlyEligible: true };
   if (now < new Date(row.valid_from).getTime()) return { ...base, result: 'NOT_YET_VALID', message: `Valid from ${fmtDate(row.valid_from, tz)}.`, exitOnlyEligible: true };
   if (row.location_id !== gate.location_id) return { ...base, result: 'WRONG_LOCATION', message: `Valid for ${loc.name} only.` };
   if (row.holder_type === 'PERSONNEL') {
     const p = db.prepare('SELECT status FROM personnel WHERE id = ?').get(row.personnel_id) as { status: string };
-    if (p.status !== 'ACTIVE') return { ...base, result: 'INACTIVE_PERSONNEL', message: 'The personnel record is inactive.', exitOnlyEligible: true };
+    if (p.status !== 'ACTIVE') return { ...base, result: 'INACTIVE_PERSONNEL', message: 'This person’s record is inactive.', exitOnlyEligible: true };
   }
   if (row.holder_type === 'CONTRACTOR') {
     const c = db.prepare('SELECT status FROM contractors WHERE id = ?').get(row.contractor_id) as { status: string };
-    if (c.status !== 'ACTIVE') return { ...base, result: 'INACTIVE_RECORD', message: 'The contractor record is inactive.', exitOnlyEligible: true };
+    if (c.status !== 'ACTIVE') return { ...base, result: 'INACTIVE_RECORD', message: 'The staff or vendor record is inactive.', exitOnlyEligible: true };
   }
   return base;
 }
@@ -464,31 +475,33 @@ function resolveTemporary(db: DB, orgId: number, gate: GateRow, input: string, t
 // ---------------------------------------------------------------------------
 
 function resolveVehicle(db: DB, orgId: number, gate: GateRow, input: string, tz: string): Resolution {
+  const categories = getSettings(db, orgId)['vehicle.categories'];
   const plate = normalizePlate(input);
   if (plate.length < 4) return { result: 'NOT_FOUND', message: 'Enter a complete registration number.' };
   const v = db
     .prepare(
-      `SELECT v.*, l.name AS location_name FROM vehicles v JOIN locations l ON l.id = v.registered_location_id
-       WHERE v.organization_id = ? AND v.registration_number = ?`,
+      `SELECT v.*, l.name AS location_name, un.code AS unit_code FROM vehicles v JOIN locations l ON l.id = v.registered_location_id
+       LEFT JOIN units un ON un.id = v.unit_id WHERE v.organization_id = ? AND v.registration_number = ?`,
     )
     .get(orgId, plate) as Record<string, any> | undefined;
   if (!v) return { result: 'UNREGISTERED_VEHICLE', message: 'This vehicle is not in the register. Register it before recording movement.' };
   const ownerName =
     v.owner_type === 'PERSONNEL'
-      ? (db.prepare('SELECT TRIM(COALESCE(rank || \' \', \'\') || full_name) AS n FROM personnel WHERE id = ?').get(v.personnel_id) as { n: string } | undefined)?.n
+      ? (db.prepare('SELECT full_name AS n FROM personnel WHERE id = ?').get(v.personnel_id) as { n: string } | undefined)?.n
       : v.owner_type === 'CONTRACTOR'
         ? (db.prepare('SELECT full_name AS n FROM contractors WHERE id = ?').get(v.contractor_id) as { n: string } | undefined)?.n
         : v.owner_name;
   const lines: DetailLine[] = [
-    { label: 'Category', value: v.category },
+    { label: 'Category', value: categories.find((c) => c.code === v.category)?.label ?? v.category },
     { label: 'Make / model', value: [v.make_model, v.colour].filter(Boolean).join(' · ') || '—' },
-    { label: 'Owner / association', value: `${v.owner_type.charAt(0)}${v.owner_type.slice(1).toLowerCase()}${ownerName ? ` · ${ownerName}` : ''}` },
+    { label: 'Owner', value: `${VEHICLE_OWNER_TYPE_LABEL[v.owner_type as VehicleOwnerType]}${ownerName ? ` · ${ownerName}` : ''}` },
     { label: 'Registered at', value: v.location_name },
     { label: 'Authorization', value: v.authorization_status.replace('_', ' ') + (v.authorized_until ? ` (until ${v.authorized_until})` : '') },
   ];
+  if (v.unit_code) lines.splice(3, 0, { label: 'Unit / parking', value: [v.unit_code, v.parking_slot].filter(Boolean).join(' · ') });
   const base: Resolution = {
     result: 'VERIFIED',
-    message: 'Vehicle is authorized for this location. Vehicle movement does not record occupants.',
+    message: 'Vehicle is authorized for this site. Vehicle movement does not record occupants.',
     subjectType: 'VEHICLE',
     subjectId: v.id,
     category: 'VEHICLE',
@@ -499,7 +512,7 @@ function resolveVehicle(db: DB, orgId: number, gate: GateRow, input: string, tz:
   if (presence?.state === 'INSIDE' && presence.location_id === gate.location_id) {
     return { ...base, message: 'Vehicle is recorded inside. Record exit. Occupants are recorded separately.' };
   }
-  if (v.authorization_status === 'BLOCKED') return { ...base, result: 'BLOCKED_VEHICLE', message: 'This vehicle is blocked. Do not admit; follow established procedure.' };
+  if (v.authorization_status === 'BLOCKED') return { ...base, result: 'BLOCKED_VEHICLE', message: 'This vehicle is blocked. Do not admit; contact the site office.' };
   const today = localDate(clock.now(), tz);
   const visit = db
     .prepare(
@@ -514,7 +527,7 @@ function resolveVehicle(db: DB, orgId: number, gate: GateRow, input: string, tz:
     .get(v.id, gate.location_id) as { reference: string; status: string } | undefined;
   if (delivery) {
     if (delivery.status === 'AUTHORIZED' || delivery.status === 'RECEIVED') return { ...base, message: `Vehicle linked to authorized delivery ${delivery.reference}.`, deliveryId: null };
-    return { ...base, result: 'MANUAL_REVIEW_REQUIRED', message: `Linked delivery ${delivery.reference} is awaiting authorization.` };
+    return { ...base, result: 'MANUAL_REVIEW_REQUIRED', message: `Linked delivery ${delivery.reference} is awaiting a decision.` };
   }
   if (v.authorization_status === 'AUTHORIZED') {
     if (v.authorized_until && today > v.authorized_until) return { ...base, result: 'EXPIRED_ACCESS', message: `Vehicle authorization ended on ${v.authorized_until}.` };
@@ -528,7 +541,7 @@ function resolveVehicle(db: DB, orgId: number, gate: GateRow, input: string, tz:
 }
 
 // ---------------------------------------------------------------------------
-// Deliveries (delivery personnel movement)
+// Deliveries (courier movement)
 // ---------------------------------------------------------------------------
 
 function resolveDelivery(db: DB, orgId: number, gate: GateRow, input: string): Resolution {
@@ -540,14 +553,14 @@ function resolveDelivery(db: DB, orgId: number, gate: GateRow, input: string): R
   if (!d) return { result: 'NOT_FOUND', message: 'No delivery matches this reference.' };
   const base: Resolution = {
     result: 'VERIFIED',
-    message: 'Delivery is authorized to proceed under applicable procedures.',
+    message: 'Delivery is allowed in. Confirm the courier matches the details.',
     subjectType: 'DELIVERY',
     subjectId: d.id,
     category: 'DELIVERY',
     display: {
       name: d.courier_name,
       reference: d.reference,
-      subtitle: 'Delivery personnel',
+      subtitle: 'Courier',
       lines: [
         { label: 'Company', value: d.company },
         { label: 'Recipient', value: `${d.recipient_name ?? '—'} · ${d.recipient_department}` },
@@ -562,7 +575,7 @@ function resolveDelivery(db: DB, orgId: number, gate: GateRow, input: string): R
   if (presence?.state === 'INSIDE') return { ...base, message: 'Delivery person is recorded inside. Record exit.' };
   if (d.status === 'AUTHORIZED') return base;
   if (['ARRIVED', 'AWAITING_AUTHORIZATION', 'EXPECTED'].includes(d.status)) {
-    return { ...base, result: 'NOT_APPROVED', message: 'Delivery is awaiting authorization.' };
+    return { ...base, result: 'NOT_APPROVED', message: 'Delivery is awaiting a decision from the unit.' };
   }
   return { ...base, result: 'ALREADY_USED', message: `Delivery is ${d.status.toLowerCase().replace(/_/g, ' ')}; no further entry.` };
 }
@@ -762,7 +775,7 @@ function raiseVerificationAlerts(
       locationId: gate.location_id,
       gateId: gate.id,
       type: 'REPEATED_FAILED_VERIFICATION',
-      description: `${failuresForInput} failed verifications for the same credential/reference within ${settings['alerts.repeatedFailureWindowMinutes']} minutes (latest at ${gate.name}).`,
+      description: `${failuresForInput} failed checks for the same card or reference within ${settings['alerts.repeatedFailureWindowMinutes']} minutes (latest at ${gate.name}).`,
       attemptId,
       relatedType: r.subjectType ?? null,
       relatedId: r.subjectId ?? null,
@@ -775,7 +788,7 @@ function raiseVerificationAlerts(
       locationId: gate.location_id,
       gateId: gate.id,
       type: 'REPEATED_FAILED_VERIFICATION',
-      description: `${failuresAtGate} failed verifications at ${gate.name} within ${settings['alerts.repeatedFailureWindowMinutes']} minutes.`,
+      description: `${failuresAtGate} failed checks at ${gate.name} within ${settings['alerts.repeatedFailureWindowMinutes']} minutes.`,
       attemptId,
       dedupeKey: `REPEATED:gate:${gate.id}`,
     });

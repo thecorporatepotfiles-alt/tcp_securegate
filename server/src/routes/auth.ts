@@ -11,6 +11,7 @@ import { buildActor, createSession, revokeSessionToken, revokeUserSessions, SESS
 import { writeAudit } from '../services/audit.js';
 import { PASSWORD_RULE } from '../services/admin.js';
 import { getSettings } from '../services/settings.js';
+import { FEATURED_DEMO_ACCOUNTS } from '../seed/demo.js';
 import { ROLE_INFO, type RoleCode, DEMO_BANNER_TEXT } from '../../../shared/constants.js';
 import type { AuthedRequest } from './middleware.js';
 import { ctxOf, requireAuth } from './middleware.js';
@@ -37,16 +38,21 @@ export function authRoutes(db: DB, config: AppConfig, loginLimiter: RateLimiter)
     res.cookie(SESSION_COOKIE, token, cookieOpts);
   }
 
+  // The sign-in page lists the walkthrough's accounts first, in walkthrough order.
+  const featuredOrder = `CASE u.username ${FEATURED_DEMO_ACCOUNTS.map((_, i) => `WHEN ? THEN ${i}`).join(' ')} END`;
+
   r.get('/config', (_req, res) => {
     const demo = config.mode === 'demo';
     const demoAccounts = demo
       ? (db
           .prepare(
-            `SELECT u.username, u.display_name AS displayName, u.role_code AS role, u.designation, l.name AS locationName
-             FROM users u LEFT JOIN locations l ON l.id = u.primary_location_id WHERE u.is_demo = 1 AND u.is_active = 1
-             ORDER BY CASE u.role_code WHEN 'SYSTEM_ADMIN' THEN 0 WHEN 'HQ_ADMIN' THEN 1 WHEN 'LOCATION_ADMIN' THEN 2 WHEN 'HOST' THEN 3 WHEN 'GUARD' THEN 4 ELSE 5 END, u.username`,
+            `SELECT u.username, u.display_name AS displayName, u.role_code AS role, u.designation, l.name AS locationName, un.code AS unitCode
+             FROM users u LEFT JOIN locations l ON l.id = u.primary_location_id LEFT JOIN units un ON un.id = u.unit_id
+             WHERE u.is_demo = 1 AND u.is_active = 1
+             ORDER BY COALESCE(${featuredOrder}, 100),
+               CASE u.role_code WHEN 'SYSTEM_ADMIN' THEN 0 WHEN 'HQ_ADMIN' THEN 1 WHEN 'LOCATION_ADMIN' THEN 2 WHEN 'HOST' THEN 3 WHEN 'GUARD' THEN 4 ELSE 5 END, u.username`,
           )
-          .all() as { role: RoleCode }[]).map((a) => ({ ...a, roleName: ROLE_INFO[a.role].name }))
+          .all(...FEATURED_DEMO_ACCOUNTS) as { role: RoleCode }[]).map((a) => ({ ...a, roleName: ROLE_INFO[a.role].name }))
       : [];
     res.json({
       appName: 'TCP SecureGate',
@@ -106,10 +112,12 @@ export function authRoutes(db: DB, config: AppConfig, loginLimiter: RateLimiter)
   r.get('/auth/me', requireAuth(db, config), (req, res) => {
     const ctx = ctxOf(req as AuthedRequest, db, config);
     const a = ctx.actor;
-    const user = db.prepare('SELECT designation, department, is_demo FROM users WHERE id = ?').get(a.userId) as Record<string, any>;
+    const user = db
+      .prepare('SELECT u.designation, u.department, u.is_demo, u.unit_id, un.code AS unit_code FROM users u LEFT JOIN units un ON un.id = u.unit_id WHERE u.id = ?')
+      .get(a.userId) as Record<string, any>;
     const settings = getSettings(db, a.orgId);
     const locations = db
-      .prepare(`SELECT id, code, name, kind FROM locations WHERE id IN (${a.locationIds.map(() => '?').join(',') || 'NULL'}) ORDER BY CASE kind WHEN 'HQ' THEN 0 ELSE 1 END, name`)
+      .prepare(`SELECT id, code, name, kind, site_type AS siteType FROM locations WHERE id IN (${a.locationIds.map(() => '?').join(',') || 'NULL'}) ORDER BY CASE kind WHEN 'HQ' THEN 0 ELSE 1 END, name`)
       .all(...a.locationIds) as { id: number }[];
     const gates = db
       .prepare(`SELECT id, location_id AS locationId, code, name, gate_type AS gateType FROM gates WHERE is_active = 1 AND location_id IN (${a.locationIds.map(() => '?').join(',') || 'NULL'}) ORDER BY name`)
@@ -124,6 +132,8 @@ export function authRoutes(db: DB, config: AppConfig, loginLimiter: RateLimiter)
         designation: user.designation,
         department: user.department,
         isDemo: user.is_demo === 1,
+        unitId: user.unit_id ?? null,
+        unitCode: user.unit_code ?? null,
         allLocations: a.allLocations,
         primaryLocationId: a.primaryLocationId,
         assignedGateId: a.assignedGateId,

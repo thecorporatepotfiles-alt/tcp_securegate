@@ -157,14 +157,14 @@ export function createDelivery(ctx: Ctx, body: unknown) {
   const { db, actor } = ctx;
   const gate = input.gateId ? loadGate(ctx, input.gateId) : null;
   const locationId = gate?.location_id ?? input.locationId;
-  if (!locationId) throw badRequest('Select a location or gate');
-  assertInScope(actor, locationId, 'Location');
+  if (!locationId) throw badRequest('Select a site or gate');
+  assertInScope(actor, locationId, 'Site');
   if (!can(actor, 'deliveries.manage') && !input.arrivedNow) throw forbidden('Gate operators register deliveries on arrival.');
   if (input.arrivedNow && !gate) throw badRequest('Arrival must be recorded at a gate');
   const settings = getSettings(db, actor.orgId);
   if (!settings['delivery.categories'].some((c) => c.code === input.category)) throw badRequest(`Unknown delivery category: ${input.category}`);
   for (const uid of [input.recipientUserId, input.sponsorUserId]) {
-    if (uid && !userAtLocation(db, actor.orgId, uid, locationId)) throw badRequest('Recipient or sponsor must be an active user at this location');
+    if (uid && !userAtLocation(db, actor.orgId, uid, locationId)) throw badRequest('Recipient or sponsor must be an active user at this site');
   }
   return db.transaction(() => {
     const vehicleId = input.vehicleRegistration
@@ -222,7 +222,7 @@ function arrive(ctx: Ctx, id: number, gateId: number) {
   const now = clock.nowIso();
   setDeliveryStatus(db, actor, d, 'ARRIVED', `Arrival recorded at ${gate.name}`, { arrived_at: now, gate_id: gate.id });
   if (d.requires_authorization === 1) {
-    setDeliveryStatus(db, actor, d, 'AWAITING_AUTHORIZATION', 'Awaiting authorization');
+    setDeliveryStatus(db, actor, d, 'AWAITING_AUTHORIZATION', 'Awaiting a decision from the unit');
     const recipients = [d.recipient_user_id, d.sponsor_user_id].filter((x): x is number => !!x);
     notify(db, {
       orgId: actor.orgId,
@@ -230,13 +230,13 @@ function arrive(ctx: Ctx, id: number, gateId: number) {
       locationId: d.location_id,
       type: 'DELIVERY_ARRIVED',
       title: `Delivery ${d.reference} at ${gate.name}`,
-      body: `${d.company} (${d.courier_name}) has arrived and is awaiting authorization.`,
+      body: `${d.company} (${d.courier_name}) is at the gate and waiting for a decision.`,
       link: `/deliveries/${id}`,
       relatedType: 'delivery',
       relatedId: id,
     });
   } else {
-    setDeliveryStatus(db, actor, d, 'AUTHORIZED', 'Authorization not required by configuration', { authorized_at: now, authorization_note: 'Not required by configuration' });
+    setDeliveryStatus(db, actor, d, 'AUTHORIZED', 'No decision needed (site setting)', { authorized_at: now, authorization_note: 'No decision needed (site setting)' });
     const recipients = [d.recipient_user_id, d.sponsor_user_id].filter((x): x is number => !!x);
     notify(db, {
       orgId: actor.orgId,
@@ -244,7 +244,7 @@ function arrive(ctx: Ctx, id: number, gateId: number) {
       locationId: d.location_id,
       type: 'DELIVERY_ARRIVED',
       title: `Delivery ${d.reference} arrived`,
-      body: `${d.company} delivery has arrived. Please acknowledge receipt when received.`,
+      body: `${d.company} delivery has arrived. Please confirm receipt when you have it.`,
       link: `/deliveries/${id}`,
       relatedType: 'delivery',
       relatedId: id,
@@ -272,10 +272,10 @@ export function authorizeDelivery(ctx: Ctx, id: number, body: unknown) {
   const { db, actor } = ctx;
   return db.transaction(() => {
     const d = loadRow(ctx, id);
-    if (!canAuthorize(ctx, d)) throw forbidden('You are not permitted to authorize this delivery.');
+    if (!canAuthorize(ctx, d)) throw forbidden('You are not permitted to allow this delivery in.');
     if (!['ARRIVED', 'AWAITING_AUTHORIZATION'].includes(d.status)) throw unprocessable(`Delivery is ${DELIVERY_STATUS_INFO[d.status].label.toLowerCase()}.`, 'INVALID_TRANSITION');
     const now = clock.nowIso();
-    setDeliveryStatus(db, actor, d, 'AUTHORIZED', note ? `Authorized: ${note}` : 'Authorized to proceed under applicable procedures', {
+    setDeliveryStatus(db, actor, d, 'AUTHORIZED', note ? `Allowed in: ${note}` : 'Allowed in', {
       authorized_by: actor.userId,
       authorized_at: now,
       authorization_note: note ?? null,
@@ -286,8 +286,8 @@ export function authorizeDelivery(ctx: Ctx, id: number, body: unknown) {
       userIds: recipients,
       locationId: d.location_id,
       type: 'DELIVERY_AUTHORIZED',
-      title: `Delivery ${d.reference} authorized`,
-      body: 'Please acknowledge receipt once the delivery is received.',
+      title: `Delivery ${d.reference} allowed in`,
+      body: 'Please confirm receipt once you have the delivery.',
       link: `/deliveries/${id}`,
       relatedType: 'delivery',
       relatedId: id,
@@ -302,8 +302,8 @@ export function rejectDelivery(ctx: Ctx, id: number, body: unknown) {
   const { db, actor } = ctx;
   return db.transaction(() => {
     const d = loadRow(ctx, id);
-    if (!canAuthorize(ctx, d)) throw forbidden('You are not permitted to reject this delivery.');
-    setDeliveryStatus(db, actor, d, 'REJECTED', `Rejected: ${reason}`, { status_reason: reason });
+    if (!canAuthorize(ctx, d)) throw forbidden('You are not permitted to decline this delivery.');
+    setDeliveryStatus(db, actor, d, 'REJECTED', `Declined: ${reason}`, { status_reason: reason });
     audit(ctx, { action: 'delivery.reject', entityType: 'delivery', entityId: id, entityRef: d.reference, locationId: d.location_id, metadata: { reason } });
     return getDelivery(ctx, id);
   })();
@@ -333,11 +333,11 @@ export function acknowledgeReceipt(ctx: Ctx, id: number, body: unknown) {
     const d = loadRow(ctx, id);
     const isParty = d.recipient_user_id === actor.userId || d.sponsor_user_id === actor.userId;
     if (!(isParty && can(actor, 'deliveries.acknowledge')) && !can(actor, 'deliveries.manage')) {
-      throw forbidden('Only the recipient, sponsor or a delivery administrator can acknowledge receipt.');
+      throw forbidden('Only the recipient, the sponsor or the site office can confirm receipt.');
     }
-    if (d.status !== 'AUTHORIZED') throw unprocessable('Receipt can only be acknowledged for an authorized delivery.', 'INVALID_TRANSITION');
+    if (d.status !== 'AUTHORIZED') throw unprocessable('Receipt can only be confirmed for a delivery that was allowed in.', 'INVALID_TRANSITION');
     const now = clock.nowIso();
-    setDeliveryStatus(db, actor, d, 'RECEIVED', 'Receipt acknowledged', {
+    setDeliveryStatus(db, actor, d, 'RECEIVED', 'Receipt confirmed', {
       received_by_user_id: actor.userId,
       received_by_name: input.receivedByName ?? actor.displayName,
       received_at: now,
@@ -384,7 +384,7 @@ export function recordDeliveryDeparture(ctx: Ctx, id: number, body: unknown) {
       setDeliveryStatus(db, actor, d, 'DEPARTED', `Departed via ${gate.name}`, { departed_at: now, departed_gate_id: gate.id });
     } else if (['ARRIVED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED'].includes(d.status)) {
       if (!input.reason) throw badRequest('The delivery was not received. Record a reason for the courier leaving.');
-      setDeliveryStatus(db, actor, d, 'RETURNED', `Courier departed without completed receipt: ${input.reason}`, {
+      setDeliveryStatus(db, actor, d, 'RETURNED', `Courier left without a confirmed receipt: ${input.reason}`, {
         departed_at: now,
         departed_gate_id: gate.id,
         status_reason: input.reason,
@@ -419,7 +419,7 @@ export function gateDeliveryQueue(ctx: Ctx, gateId: number) {
 }
 
 export function deliveryRecipients(ctx: Ctx, locationId: number) {
-  assertInScope(ctx.actor, locationId, 'Location');
+  assertInScope(ctx.actor, locationId, 'Site');
   return ctx.db
     .prepare(
       `SELECT u.id, u.display_name AS name, u.department FROM users u
