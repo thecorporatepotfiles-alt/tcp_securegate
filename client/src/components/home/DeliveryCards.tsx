@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCheck, DoorOpen, Package, PackageCheck, Warehouse, X } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -8,7 +8,7 @@ import { paths } from '../../lib/paths';
 import { useAction } from '../toast';
 import { Badge, Button, Input, Modal, cx } from '../ui';
 import { HOME_KEY, type HomeDelivery } from './homeTypes';
-import { waitedText, whenText } from './homeFormat';
+import { keepFocusNear, waitedText, whenInSentence, whenText } from './homeFormat';
 import { OptionalReasonDialog } from './OptionalReasonDialog';
 import { OutlineButton } from './buttons';
 
@@ -26,19 +26,29 @@ export function DeliveryCard({ delivery: d }: { delivery: HomeDelivery }) {
   const [declining, setDeclining] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const from = d.company ?? 'Delivery';
-  const allow = useAction(() => api.post(`/deliveries/${d.id}/authorize`, {}), { success: `${from}: the courier may come to your door`, invalidate: INVALIDATE });
-  const hold = useAction(() => api.post(`/deliveries/${d.id}/hold-at-gate`, {}), { success: `${from}: the gate keeps the parcel for you`, invalidate: INVALIDATE });
+  const cardRef = useRef<HTMLElement>(null);
+  // Captured before an action: once it succeeds the buttons (or the whole card) are gone.
+  const sectionRef = useRef<Element | null>(null);
+  const remember = () => {
+    sectionRef.current = cardRef.current?.closest('section') ?? null;
+  };
+  const refocus = () => keepFocusNear(sectionRef.current, '#deliveries h2');
+  const allow = useAction(() => api.post(`/deliveries/${d.id}/authorize`, {}), { success: `${from}: the courier may come to your door`, invalidate: INVALIDATE, onSuccess: refocus });
+  const hold = useAction(() => api.post(`/deliveries/${d.id}/hold-at-gate`, {}), { success: `${from}: the gate keeps the parcel for you`, invalidate: INVALIDATE, onSuccess: refocus });
   const decline = useAction((reason: string) => api.post(`/deliveries/${d.id}/reject`, { reason }), {
     success: `${from}: delivery declined`,
     invalidate: INVALIDATE,
-    onSuccess: () => setDeclining(false),
+    onSuccess: () => {
+      setDeclining(false);
+      refocus();
+    },
   });
   const busy = allow.isPending || hold.isPending || decline.isPending;
   const held = isHeld(d);
   const details = [deliveryCategoryLabel(d.category, categories), d.itemCount ? `${d.itemCount} item${d.itemCount === 1 ? '' : 's'}` : null, d.description].filter(Boolean).join(' · ');
 
   return (
-    <article className={cx('rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]', held ? 'border-line' : 'border-gold-300')} aria-label={`${from}, ${held ? 'held at the gate' : 'at the gate'}`}>
+    <article ref={cardRef} className={cx('rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]', held ? 'border-line' : 'border-gold-300')} aria-label={`${from}, ${held ? 'held at the gate' : 'at the gate'}`}>
       <div className="flex items-start gap-3">
         <span className={cx('rounded-xl p-2.5', held ? 'bg-warn-bg text-warn' : 'bg-gold-100 text-gold-600')} aria-hidden>
           {held ? <Warehouse className="size-5" /> : <Package className="size-5" />}
@@ -54,7 +64,7 @@ export function DeliveryCard({ delivery: d }: { delivery: HomeDelivery }) {
           <div className="mt-1.5 text-[13px] text-ink-3">
             {held ? (
               <>
-                Kept at {d.gateName ?? 'the gate'} since {whenText(d.receivedAt ?? d.arrivedAt)}
+                Kept at {d.gateName ?? 'the gate'} since {whenInSentence(d.receivedAt ?? d.arrivedAt)}
               </>
             ) : (
               <>
@@ -66,15 +76,30 @@ export function DeliveryCard({ delivery: d }: { delivery: HomeDelivery }) {
       </div>
       {!held && d.canDecide && (
         <div className="mt-3.5 grid grid-cols-5 gap-2 sm:flex sm:flex-wrap">
-          <Button variant="primary" size="lg" className="col-span-5" icon={<DoorOpen className="size-5" />} loading={allow.isPending} disabled={busy} onClick={() => allow.mutate(undefined)} aria-label={`Allow to my door: ${from}`}>
+          <Button variant="primary" size="lg" className="col-span-5" icon={<DoorOpen className="size-5" />} loading={allow.isPending} disabled={busy} onClick={() => {
+              remember();
+              allow.mutate(undefined);
+            }}
+            aria-label={`Allow to my door: ${from}`}
+          >
             Allow to my door
           </Button>
           {d.canHold && (
-            <OutlineButton tone="neutral" className="col-span-3" icon={<PackageCheck className="size-5" />} loading={hold.isPending} disabled={busy} onClick={() => hold.mutate(undefined)} aria-label={`Leave at the gate: ${from}`}>
+            <OutlineButton tone="neutral" className="col-span-3" icon={<PackageCheck className="size-5" />} loading={hold.isPending} disabled={busy} onClick={() => {
+                remember();
+                hold.mutate(undefined);
+              }}
+              aria-label={`Leave at the gate: ${from}`}
+            >
               Leave at the gate
             </OutlineButton>
           )}
-          <OutlineButton tone="danger" className={d.canHold ? 'col-span-2' : 'col-span-5'} icon={<X className="size-5" />} disabled={busy} onClick={() => setDeclining(true)} aria-label={`Decline: ${from}`}>
+          <OutlineButton tone="danger" className={d.canHold ? 'col-span-2' : 'col-span-5'} icon={<X className="size-5" />} disabled={busy} onClick={() => {
+              remember();
+              setDeclining(true);
+            }}
+            aria-label={`Decline: ${from}`}
+          >
             Decline
           </OutlineButton>
         </div>

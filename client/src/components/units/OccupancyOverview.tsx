@@ -92,7 +92,7 @@ export function OccupancyOverview({
           )}
         </p>
       </div>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+      <ul className={cx('grid grid-cols-2 gap-2', perBlock ? 'sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6' : 'sm:grid-cols-2 lg:grid-cols-4')}>
         {tiles.map((t) => {
           const pct = t.occupied !== undefined && t.units ? Math.round((t.occupied / t.units) * 100) : null;
           return (
@@ -107,9 +107,11 @@ export function OccupancyOverview({
                   t.selected ? 'border-forest-600 ring-2 ring-forest-200' : 'border-line hover:border-forest-200 hover:bg-forest-50/40',
                 )}
               >
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-[13px] font-semibold text-ink">{t.label}</span>
-                  {t.sub && <span className="shrink-0 text-[11px] text-ink-3">{t.sub}</span>}
+                <span className={cx('flex gap-x-2', t.sub ? 'flex-col' : 'items-baseline justify-between')}>
+                  <span className="truncate text-[13px] font-semibold text-ink" title={t.label}>
+                    {t.label}
+                  </span>
+                  {t.sub && <span className="text-[11px] text-ink-3">{t.sub}</span>}
                 </span>
                 <span className="mt-0.5 block text-xs text-ink-2 tabular-nums">
                   {t.occupied !== undefined ? `${t.occupied} of ${t.units} occupied` : `${t.units} units`}

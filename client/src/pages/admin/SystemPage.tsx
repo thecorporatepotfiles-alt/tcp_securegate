@@ -156,7 +156,7 @@ export default function SystemPage() {
             dense
             loading={readers.isFetching}
             rows={readers.data ?? []}
-            rowKey={(r) => r.readerId}
+            rowKey={(r) => String(r.gateId)}
             empty={<p className="px-5 py-8 text-center text-sm text-ink-3">No readers at your sites.</p>}
             columns={[
               { key: 'label', header: 'Reader', render: (r) => <div className="flex items-center gap-2"><Cpu className="size-4 text-ink-3" aria-hidden /><div><div className="font-medium">{r.label}</div><div className="font-mono text-xs text-ink-3">{r.readerId}</div></div></div> },

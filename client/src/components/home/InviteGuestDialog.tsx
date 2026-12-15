@@ -108,7 +108,11 @@ export function InviteGuestDialog({ open, onClose, unit, autoApprove }: { open: 
         open={open}
         onClose={close}
         title={approved && created.pass ? 'Pass ready to share' : 'Invite sent'}
-        description={`${created.visitorName} · ${unitLabel(unit.code, unit.occupantName)} · Ref ${created.reference}`}
+        description={
+          <>
+            {created.visitorName} · {unitLabel(unit.code, unit.occupantName)} · <span className="whitespace-nowrap">Ref {created.reference}</span>
+          </>
+        }
         footer={
           <>
             <Button onClick={() => setCreated(null)} icon={<UserPlus className="size-4" />}>
@@ -124,7 +128,7 @@ export function InviteGuestDialog({ open, onClose, unit, autoApprove }: { open: 
           <VisitPassView visitId={created.id} unit={unit} />
         ) : approved ? (
           <Notice tone="info" title="Approved">
-            The pass is issued after the ID check at reception. You will be notified when it is ready.
+            {workplace ? 'The pass is issued after the ID check at reception.' : 'The pass is issued after the ID check at the gate.'} You will be notified when it is ready.
           </Notice>
         ) : (
           <Notice tone="info" title="Waiting for approval">

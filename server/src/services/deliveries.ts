@@ -332,6 +332,9 @@ export function createDelivery(ctx: Ctx, body: unknown) {
   })();
 }
 
+/** Placeholder stored when a parcel is expected before its courier is known (set by the client). */
+const UNKNOWN_COURIER = 'Not known yet';
+
 function arrive(ctx: Ctx, id: number, gateId: number) {
   const { db, actor } = ctx;
   const d = db.prepare('SELECT * FROM deliveries WHERE id = ?').get(id) as DeliveryRow;
@@ -347,7 +350,7 @@ function arrive(ctx: Ctx, id: number, gateId: number) {
       locationId: d.location_id,
       type: 'DELIVERY_ARRIVED',
       title: `Delivery ${d.reference} at ${gate.name}`,
-      body: `${d.company} (${d.courier_name}) is at the gate and waiting for a decision.`,
+      body: `${d.company}${d.courier_name && d.courier_name !== UNKNOWN_COURIER ? ` (${d.courier_name})` : ''} is at the gate and waiting for a decision.`,
       link: `/deliveries/${id}`,
       relatedType: 'delivery',
       relatedId: id,
@@ -374,10 +377,23 @@ function arrive(ctx: Ctx, id: number, gateId: number) {
 
 export function recordDeliveryArrival(ctx: Ctx, id: number, body: unknown) {
   requirePerm(ctx.actor, 'gate.operate');
-  const { gateId } = parse(z.object({ gateId: z.coerce.number().int().positive() }), body);
+  // The courier is often unknown when a parcel is expected in advance; the guard can record it on arrival.
+  const { gateId, courierName, courierPhone } = parse(
+    z.object({
+      gateId: z.coerce.number().int().positive(),
+      courierName: z.string().trim().max(120).optional(),
+      courierPhone: z.string().trim().max(40).optional(),
+    }),
+    body,
+  );
   return ctx.db.transaction(() => {
     const d = loadRow(ctx, id);
     if (d.status !== 'EXPECTED') throw unprocessable(`Delivery is ${DELIVERY_STATUS_INFO[d.status].label.toLowerCase()}.`, 'INVALID_TRANSITION');
+    if (courierName || courierPhone) {
+      ctx.db
+        .prepare('UPDATE deliveries SET courier_name = COALESCE(?, courier_name), courier_phone = COALESCE(?, courier_phone) WHERE id = ?')
+        .run(courierName || null, courierPhone || null, id);
+    }
     arrive(ctx, id, gateId);
     return getDelivery(ctx, id);
   })();

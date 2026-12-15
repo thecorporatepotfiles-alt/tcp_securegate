@@ -33,12 +33,12 @@ const META: Record<string, { label: string; kind: Kind; min?: number; max?: numb
   'visit.autoApproveHostInvites': {
     label: 'Auto-approve host invites',
     kind: 'bool',
-    note: 'When off, a host’s invite waits for another host of the same unit, or for the site office, to approve it.',
+    note: 'When off, a host’s invite waits for another host of the same unit. If the unit has no other host, a site-staff account that can approve visitors decides; if there is none, the guard confirms with the unit by intercom or phone on arrival (only while intercom confirmation is on).',
   },
   'visit.allowIntercomConfirmation': {
     label: 'Confirm walk-ins by intercom or phone',
     kind: 'bool',
-    note: 'The guard must enter the name of the person who confirmed. When off, a visit for a unit without an app account can only be created if a site-staff account can approve it.',
+    note: 'The guard must enter the name of the person who confirmed. When off, a visit that nobody can approve in the app is refused: walk-ins for units without an app account and, with auto-approve also off, invites from a unit’s only host.',
   },
   'visit.requireSecurityCheck': { label: 'ID check before a pass is issued', kind: 'bool' },
   'visit.allowSelfApproval': { label: 'Let the person who registers a visit approve it', kind: 'bool' },

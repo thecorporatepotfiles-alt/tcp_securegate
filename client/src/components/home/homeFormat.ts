@@ -81,6 +81,12 @@ export function whenText(iso?: string | null): string {
   return `${fmtDate(day)}, ${fmtTime(iso)}`;
 }
 
+/** whenText for use inside a sentence: "since today 17:55", "collected yesterday 09:10". */
+export function whenInSentence(iso?: string | null): string {
+  const t = whenText(iso);
+  return t.startsWith('Today ') || t.startsWith('Yesterday ') ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+}
+
 /** A time (HH:MM) rounded up to the next quarter hour, `offsetMin` from now, capped at 23:45. */
 export function roundedTime(offsetMin: number): string {
   const [h, m] = nowLocalTime(offsetMin).split(':').map(Number);
@@ -100,6 +106,31 @@ export function apiFieldErrors(err: unknown): Record<string, string> {
   const details = (err as { details?: { fields?: { path: string; message: string }[] } })?.details;
   if (!details?.fields) return {};
   return Object.fromEntries(details.fields.map((f) => [f.path, f.message]));
+}
+
+/**
+ * After an action removes the control that had focus (an Approve button whose card disappears),
+ * move focus to the heading of the section it was in, or to `fallback` when that section is gone too,
+ * so keyboard and screen-reader users are not dropped back at the top of the page.
+ */
+export function keepFocusNear(el: Element | null, fallback = 'main h1'): void {
+  const section = el?.closest('section') ?? null;
+  const target = (): HTMLElement | null =>
+    (section?.isConnected ? section.querySelector<HTMLElement>('h2') : null) ?? document.querySelector<HTMLElement>(fallback);
+  const started = performance.now();
+  const tick = () => {
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      const h = target();
+      if (h) {
+        if (!h.hasAttribute('tabindex')) h.tabIndex = -1;
+        h.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (performance.now() - started < 4000) window.requestAnimationFrame(tick);
+  };
+  window.requestAnimationFrame(tick);
 }
 
 /** Move focus to the first invalid field of a form once the errors have rendered. */

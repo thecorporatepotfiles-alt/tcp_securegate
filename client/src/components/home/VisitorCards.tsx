@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Car, Check, Clock, DoorOpen, Eye, MapPin, QrCode, X } from 'lucide-react';
@@ -9,7 +9,7 @@ import { VISIT_DECISION_ROUTE_LABEL } from '../../../../shared/constants';
 import { useAction } from '../toast';
 import { Avatar, Badge, Button, Pill, cx } from '../ui';
 import { HOME_KEY, isWorkplace, type HomePendingVisit, type HomeUpcomingVisit, type HomeVisit } from './homeTypes';
-import { dayText, waitedText, windowText } from './homeFormat';
+import { dayText, keepFocusNear, waitedText, windowText } from './homeFormat';
 import { OptionalReasonDialog } from './OptionalReasonDialog';
 import { OutlineButton } from './buttons';
 
@@ -57,14 +57,30 @@ export function PendingVisitCard({ visit, unitType }: { visit: HomePendingVisit;
   const atGate = isAtGate(visit);
   const gate = useArrivalGate(visit.id, atGate);
   const [declining, setDeclining] = useState(false);
-  const approve = useAction(() => api.post(`/visits/${visit.id}/approve`, {}), {
-    success: atGate ? `${visit.visitorName} approved. The guard can let them in.` : `${visit.visitorName} approved. The pass is ready to share.`,
+  const cardRef = useRef<HTMLElement>(null);
+  // The section the card sits in, captured before an action: by the time it succeeds the card is gone.
+  const sectionRef = useRef<Element | null>(null);
+  const remember = () => {
+    sectionRef.current = cardRef.current?.closest('section') ?? null;
+  };
+  const workplaceUnit = isWorkplace(unitType);
+  const approve = useAction(() => api.post<{ pass?: unknown }>(`/visits/${visit.id}/approve`, {}), {
+    success: (res) =>
+      atGate
+        ? `${visit.visitorName} approved. ${workplaceUnit ? 'Reception' : 'The guard'} can let them in.`
+        : res?.pass
+          ? `${visit.visitorName} approved. The pass is ready to share.`
+          : `${visit.visitorName} approved. The pass is issued after the ID check.`,
     invalidate: INVALIDATE,
+    onSuccess: () => keepFocusNear(sectionRef.current, '#waiting h2'),
   });
   const decline = useAction((reason: string) => api.post(`/visits/${visit.id}/reject`, { reason }), {
     success: `${visit.visitorName} declined. The gate has been told.`,
     invalidate: INVALIDATE,
-    onSuccess: () => setDeclining(false),
+    onSuccess: () => {
+      setDeclining(false);
+      keepFocusNear(sectionRef.current, '#waiting h2');
+    },
   });
   const acknowledge = useAction(() => api.post(`/visits/${visit.id}/acknowledge`), { success: 'The gate knows you have seen this request', invalidate: INVALIDATE });
   const busy = approve.isPending || decline.isPending;
@@ -72,7 +88,7 @@ export function PendingVisitCard({ visit, unitType }: { visit: HomePendingVisit;
   const workplace = isWorkplace(unitType);
 
   return (
-    <article className={cx('rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]', atGate ? 'border-gold-300' : 'border-line')} aria-label={`${visit.visitorName}, ${visit.purpose ?? 'visitor'}`}>
+    <article ref={cardRef} className={cx('rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]', atGate ? 'border-gold-300' : 'border-line')} aria-label={`${visit.visitorName}, ${visit.purpose ?? 'visitor'}`}>
       <div className="flex items-start gap-3">
         <Avatar name={visit.visitorName} size={42} tone="gold" />
         <div className="min-w-0 flex-1">
@@ -116,10 +132,20 @@ export function PendingVisitCard({ visit, unitType }: { visit: HomePendingVisit;
       </div>
       {visit.canDecide ? (
         <div className="mt-3.5 grid grid-cols-2 gap-2 sm:max-w-md">
-          <Button variant="primary" size="lg" icon={<Check className="size-5" />} loading={approve.isPending} disabled={busy} onClick={() => approve.mutate(undefined)} aria-label={`Approve ${visit.visitorName}`}>
+          <Button variant="primary" size="lg" icon={<Check className="size-5" />} loading={approve.isPending} disabled={busy} onClick={() => {
+              remember();
+              approve.mutate(undefined);
+            }}
+            aria-label={`Approve ${visit.visitorName}`}
+          >
             Approve
           </Button>
-          <OutlineButton tone="danger" icon={<X className="size-5" />} disabled={busy} onClick={() => setDeclining(true)} aria-label={`Decline ${visit.visitorName}`}>
+          <OutlineButton tone="danger" icon={<X className="size-5" />} disabled={busy} onClick={() => {
+              remember();
+              setDeclining(true);
+            }}
+            aria-label={`Decline ${visit.visitorName}`}
+          >
             Decline
           </OutlineButton>
         </div>

@@ -124,7 +124,7 @@ export default function UnitsPage() {
               className="w-auto"
               value={values.status}
               onChange={(e) => set({ status: e.target.value })}
-              placeholder="Occupied or vacant"
+              placeholder="All statuses"
               options={UNIT_STATUSES.map((s) => ({ value: s, label: UNIT_STATUS_INFO[s].label }))}
             />
             {filtered && (

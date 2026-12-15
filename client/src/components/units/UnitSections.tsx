@@ -7,7 +7,7 @@ import { paths } from '../../lib/paths';
 import type { UnitHostRef } from '../../lib/types';
 import { Avatar, Badge, Card, cx } from '../ui';
 import { ApprovalMethodBadge, DeliveryStatusBadge, PersonStatusBadge, PresenceBadge, VehicleAuthBadge, VisitStatusBadge } from '../status';
-import { dayText, hoursText, whenText } from '../home/homeFormat';
+import { dayText, hoursText, whenInSentence, whenText } from '../home/homeFormat';
 import type { Presence, UnitDelivery, UnitPerson, UnitStaff, UnitVehicle, UnitVisit } from './unitTypes';
 
 /** A card with a heading row and a divided list (or an empty line). */
@@ -212,7 +212,7 @@ export function DeliveriesCard({ deliveries }: { deliveries: UnitDelivery[] }) {
             <div className="text-xs break-words text-ink-3">
               {deliveryCategoryLabel(d.category, me.options.deliveryCategories)} · {d.arrivedAt ? whenText(d.arrivedAt) : 'Not arrived yet'} · <span className="font-mono whitespace-nowrap">{d.reference}</span>
             </div>
-            {d.collectedAt && <div className="text-xs text-ink-3">Collected {whenText(d.collectedAt)}</div>}
+            {d.collectedAt && <div className="text-xs text-ink-3">Collected {whenInSentence(d.collectedAt)}</div>}
           </div>
           <span className="shrink-0">
             <DeliveryStatusBadge status={d.status} heldAtGate={d.heldAtGate} collectedAt={d.collectedAt} />
@@ -224,13 +224,14 @@ export function DeliveriesCard({ deliveries }: { deliveries: UnitDelivery[] }) {
 }
 
 /** What a role without the site-office view still gets, and why the rest is hidden. */
-export function RestrictedNote({ hidden }: { hidden: string[] }) {
+export function RestrictedNote({ hidden, all = false }: { hidden: string[]; all?: boolean }) {
   if (!hidden.length) return null;
   return (
     <div className="flex gap-3 rounded-xl border border-line bg-card px-4 py-3 text-sm shadow-[var(--shadow-card)]">
       <KeyRound className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
       <p className="text-ink-2">
-        Your role sees the unit, its app accounts and counts. {listText(hidden)} {hidden.length === 1 ? 'is' : 'are'} shown to the site office and to the unit itself.
+        {all ? 'Your role sees the unit, its app accounts and counts. ' : ''}
+        {listText(hidden)} {hidden.length === 1 ? 'is' : 'are'} shown to the site office and to the unit itself.
       </p>
     </div>
   );

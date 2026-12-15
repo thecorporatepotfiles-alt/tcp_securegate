@@ -119,7 +119,7 @@ function DeliverySummary({ d, extraTags }: { d: GateDelivery; extraTags?: ReactN
   );
 }
 
-type Panel = 'hold' | 'decline' | 'depart' | 'collect';
+type Panel = 'hold' | 'decline' | 'depart' | 'collect' | 'arrive';
 
 /** One open panel per card; closing it returns focus to the button that opened it. */
 function usePanel() {
@@ -240,7 +240,24 @@ function DeliveryCard({ d, gateId, holdAllowed }: { d: GateDelivery; gateId: num
         </div>
       )}
 
-      {panel === 'hold' ? (
+      {panel === 'arrive' ? (
+        <InlinePanel
+          title={`Record arrival · ${d.company}`}
+          body="The courier was not known when this parcel was expected. Add the name if you have it."
+          onCancel={() => close()}
+          confirmLabel="Record arrival"
+          busy={busy === 'arrive'}
+          onConfirm={() =>
+            run(
+              'arrive',
+              () => api.post(`/gate/deliveries/${d.id}/arrive`, { gateId, courierName: text.trim() || undefined }),
+              `Arrival recorded for ${d.reference}${unitHostCount === 0 ? '' : `; ${unit} notified`}`,
+            )
+          }
+        >
+          <GateInput autoFocus label="Delivery person’s name (optional)" maxLength={120} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
+        </InlinePanel>
+      ) : panel === 'hold' ? (
         <InlinePanel
           title={`Leave the parcel at the gate for ${unit}?`}
           body={`The parcel is kept at the gate${unitHostCount === 0 ? '' : ' and the unit is notified'}. ${undecided ? 'This decides the delivery and is recorded in your name. ' : ''}The courier then leaves without entering.`}
@@ -292,7 +309,12 @@ function DeliveryCard({ d, gateId, holdAllowed }: { d: GateDelivery; gateId: num
             <GateButton
               variant="gold"
               loading={busy === 'arrive'}
-              onClick={() => run('arrive', () => api.post(`/gate/deliveries/${d.id}/arrive`, { gateId }), `Arrival recorded for ${d.reference}${unitHostCount === 0 ? '' : `; ${unit} notified`}`)}
+              ref={ref('arrive')}
+              onClick={() =>
+                !d.courierName || d.courierName === 'Not known yet'
+                  ? openPanel('arrive')
+                  : run('arrive', () => api.post(`/gate/deliveries/${d.id}/arrive`, { gateId }), `Arrival recorded for ${d.reference}${unitHostCount === 0 ? '' : `; ${unit} notified`}`)
+              }
             >
               Record arrival
             </GateButton>

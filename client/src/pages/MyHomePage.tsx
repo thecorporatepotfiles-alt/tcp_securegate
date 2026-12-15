@@ -87,7 +87,11 @@ export default function MyHomePage() {
   const u = d.unit;
   const workplace = isWorkplace(u.unitType);
   const atGate = d.pendingApprovals.filter(isAtGate);
-  const toApprove = d.pendingApprovals.filter((v) => !isAtGate(v));
+  const inAdvance = d.pendingApprovals.filter((v) => !isAtGate(v));
+  // Requests this account can answer, and its own invites that someone else decides (another host,
+  // the approver, or the guard by intercom): those are shown, but not as something to act on.
+  const toApprove = inAdvance.filter((v) => v.canDecide);
+  const awaitingOthers = inAdvance.filter((v) => !v.canDecide);
   const undecidedParcels = d.deliveriesAtGate.filter((x) => !x.heldAtGate || x.collectedAt);
   const heldParcels = d.deliveriesAtGate.filter((x) => !!x.heldAtGate && !x.collectedAt);
   const canInvite = can('visitors.create');
@@ -96,7 +100,13 @@ export default function MyHomePage() {
   const expectedDeliveries = [...(expected.data?.items ?? [])].sort((a, b) => (a.expectedAt ?? '9').localeCompare(b.expectedAt ?? '9'));
 
   const stats = [
-    { href: '#waiting', label: 'At the gate', value: atGate.length + undecidedParcels.length, urgent: atGate.length + undecidedParcels.length > 0 },
+    {
+      // Visitors first; when only parcels are waiting, the tile opens the deliveries section.
+      href: atGate.length || !undecidedParcels.length ? '#waiting' : '#deliveries',
+      label: 'At the gate',
+      value: atGate.length + undecidedParcels.length,
+      urgent: atGate.length + undecidedParcels.length > 0,
+    },
     { href: '#deliveries', label: 'Parcels held', value: heldParcels.length, urgent: false },
     { href: '#inside', label: 'Guests inside', value: d.visitorsInside.length, urgent: false },
   ];
@@ -136,12 +146,17 @@ export default function MyHomePage() {
           </p>
           <ul className="mt-4 grid grid-cols-3 gap-2">
             {stats.map((s) => (
-              <li key={s.href}>
+              <li key={s.label}>
                 <a
                   href={s.href}
                   onClick={(e) => {
                     e.preventDefault();
                     document.querySelector(s.href)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    const heading = document.querySelector<HTMLElement>(`${s.href} h2`);
+                    if (heading) {
+                      heading.tabIndex = -1;
+                      heading.focus({ preventScroll: true });
+                    }
                   }}
                   className={cx('block rounded-xl px-3 py-2.5 transition-colors', s.urgent ? 'bg-gold-500 text-forest-950 hover:bg-gold-400' : 'bg-white/10 hover:bg-white/15')}
                 >
@@ -192,6 +207,16 @@ export default function MyHomePage() {
             <HomeSection title="Visitors to approve" count={toApprove.length} tone="attention" hint="Registered for your unit in advance. A pass is issued once approved.">
               <div className="grid grid-cols-1 gap-3">
                 {toApprove.map((v) => (
+                  <PendingVisitCard key={v.id} visit={v} unitType={u.unitType} />
+                ))}
+              </div>
+            </HomeSection>
+          )}
+
+          {awaitingOthers.length > 0 && (
+            <HomeSection title="Waiting for a decision" count={awaitingOthers.length} hint="Invites you registered that someone else decides. Each card says who.">
+              <div className="grid grid-cols-1 gap-3">
+                {awaitingOthers.map((v) => (
                   <PendingVisitCard key={v.id} visit={v} unitType={u.unitType} />
                 ))}
               </div>

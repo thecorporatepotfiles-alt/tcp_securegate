@@ -575,6 +575,20 @@ describe('deliveries by unit', () => {
     expect(res.body.error.code).toBe('HOLD_DISABLED');
   });
 
+  it('the guard can record the courier on arrival when it was not known in advance', async () => {
+    const host = await env.as('gm.a1204');
+    const res = await host.post('/deliveries', { category: 'PARCEL', company: 'SwiftShip (Demo)', courierName: 'Not known yet', description: 'Box', itemCount: 1 });
+    expect(res.status).toBe(200);
+    const guard = await env.as('gm.guard');
+    const arrived = await guard.post(`/gate/deliveries/${res.body.id}/arrive`, { gateId: gateId(env.db, 'GMR-SERVICE'), courierName: 'Ravi (courier)' });
+    expect(arrived.status).toBe(200);
+    expect(arrived.body.courierName).toBe('Ravi (courier)');
+    // Leaving it out keeps what was stored.
+    const other = await host.post('/deliveries', { category: 'PARCEL', company: 'SwiftShip (Demo)', courierName: 'Known rider', description: 'Box', itemCount: 1 });
+    const again = await guard.post(`/gate/deliveries/${other.body.id}/arrive`, { gateId: gateId(env.db, 'GMR-SERVICE') });
+    expect(again.body.courierName).toBe('Known rider');
+  });
+
   it('a host registers an expected delivery for its unit; on arrival it needs no further decision', async () => {
     const host = await env.as('gm.a1204');
     const res = await host.post('/deliveries', { category: 'GROCERY', company: 'QuickBasket (Demo)', courierName: 'QuickBasket rider', description: 'Weekly groceries', itemCount: 3 });

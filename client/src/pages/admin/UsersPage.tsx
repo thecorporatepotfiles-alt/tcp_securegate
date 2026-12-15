@@ -70,7 +70,7 @@ export default function UsersPage() {
         }
       />
       <FilterBar>
-        <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search name or username" />
+        <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search name, username or unit" />
         <Select aria-label="Role" className="w-auto max-w-full" value={values.role} onChange={(e) => set({ role: e.target.value })} placeholder="All roles" options={ROLES.map((r) => ({ value: r, label: ROLE_INFO[r].name }))} />
         <Select
           aria-label="Status"
@@ -291,7 +291,7 @@ function UserModal({ user, roles, locations, onClose }: { user: Row | null; role
     (body: Record<string, unknown>) => (editing ? api.patch(`/admin/users/${user!.id}`, body) : api.post('/admin/users', body)),
     {
       success: editing ? 'User updated' : 'User created',
-      invalidate: [['admin', 'users'], ['admin', 'roles']],
+      invalidate: [['admin', 'users'], ['admin', 'roles'], ['lookup', 'units']],
       onSuccess: onClose,
       onError: (e) => {
         if (e instanceof ApiError && e.code === 'DUPLICATE_USERNAME') setErrors({ username: e.message });

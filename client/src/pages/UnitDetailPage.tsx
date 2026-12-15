@@ -113,7 +113,7 @@ export default function UnitDetailPage() {
 
       {hiddenText.length > 0 && (
         <div className="mb-5">
-          <RestrictedNote hidden={hiddenText} />
+          <RestrictedNote hidden={hiddenText} all={restricted} />
         </div>
       )}
 
