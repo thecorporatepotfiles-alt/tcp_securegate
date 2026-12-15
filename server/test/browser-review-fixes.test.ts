@@ -11,7 +11,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { clock } from '../src/clock.js';
-import { gateId, locationId, setup, userId, type TestEnv } from './helpers.js';
+import { gateId, locationId, setup, unitId, type TestEnv } from './helpers.js';
 
 let env: TestEnv;
 beforeEach(() => {
@@ -90,18 +90,27 @@ describe('marking a visitor as arrived is idempotent', () => {
     audits: (env.db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE action = 'visit.arrival' AND entity_id = ?").get(String(visitId)) as { n: number }).n,
   });
 
-  it('an approved visit notifies its host once, however often arrival is marked', async () => {
+  /** Arrival is announced to every host account of the unit (once each). */
+  const hostsOf = (visitId: number) =>
+    (env.db.prepare('SELECT COUNT(*) AS n FROM users u JOIN visits v ON v.host_unit_id = u.unit_id WHERE v.id = ? AND u.is_active = 1').get(visitId) as { n: number }).n;
+
+  it('an approved visit notifies its unit’s hosts once, however often arrival is marked', async () => {
     const visit = env.db
-      .prepare("SELECT id FROM visits WHERE status = 'APPROVED' AND arrived_at IS NULL AND location_id = ? ORDER BY id LIMIT 1")
+      .prepare(
+        `SELECT v.id FROM visits v WHERE v.status = 'APPROVED' AND v.arrived_at IS NULL AND v.location_id = ?
+         AND EXISTS (SELECT 1 FROM users u WHERE u.unit_id = v.host_unit_id) ORDER BY v.id LIMIT 1`,
+      )
       .get(locationId(env.db, 'GMR')) as { id: number };
     const before = counts(visit.id);
+    const n = hostsOf(visit.id);
+    expect(n).toBeGreaterThan(0);
     const guard = await env.as('gm.guard');
     const gate = gateId(env.db, 'GMR-MAIN');
 
     const first = await guard.post(`/gate/visits/${visit.id}/arrive`, { gateId: gate });
     expect(first.status).toBe(200);
     expect(first.body.arrivedAt).toBeTruthy();
-    expect(counts(visit.id)).toEqual({ notifications: before.notifications + 1, audits: before.audits + 1 });
+    expect(counts(visit.id)).toEqual({ notifications: before.notifications + n, audits: before.audits + 1 });
     const note = env.db.prepare("SELECT body FROM notifications WHERE type = 'VISITOR_ARRIVED' AND related_id = ? ORDER BY id DESC LIMIT 1").get(visit.id) as { body: string };
     expect(note.body).not.toMatch(/acknowledge/i); // an approved visit has nothing left to acknowledge
 
@@ -110,7 +119,7 @@ describe('marking a visitor as arrived is idempotent', () => {
     expect(again.status).toBe(200);
     expect(again.body.status).toBe('APPROVED');
     expect(again.body.arrivedAt).toBe(first.body.arrivedAt);
-    expect(counts(visit.id)).toEqual({ notifications: before.notifications + 1, audits: before.audits + 1 });
+    expect(counts(visit.id)).toEqual({ notifications: before.notifications + n, audits: before.audits + 1 });
   });
 
   it('an approved walk-in (arrival recorded at registration) is not announced again', async () => {
@@ -119,9 +128,8 @@ describe('marking a visitor as arrived is idempotent', () => {
     const w = await guard.post('/gate/walk-in', {
       gateId: gate,
       visitor: { fullName: 'Repeat Notify Walkin', phone: '+91 90000 33333' },
-      hostUserId: userId(env.db, 'gm.a1204'),
+      hostUnitId: unitId(env.db, 'A-1204'),
       purpose: 'Friends visiting',
-      destination: 'Flat A-1204, Tower A',
       departureTime: '16:00',
     });
     expect(w.status).toBe(200);
@@ -129,7 +137,8 @@ describe('marking a visitor as arrived is idempotent', () => {
     expect((await officer.post(`/visits/${w.body.id}/acknowledge`)).status).toBe(200);
     expect((await officer.post(`/visits/${w.body.id}/approve`, {})).body.status).toBe('APPROVED');
     const before = counts(w.body.id);
-    expect(before.notifications).toBe(1);
+    expect(before.notifications).toBe(hostsOf(w.body.id));
+    expect(before.notifications).toBe(2); // gm.a1204 and gm.a1204b
 
     const guard2 = await env.as('gm.guard');
     const res = await guard2.post(`/gate/visits/${w.body.id}/arrive`, { gateId: gate });

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clock } from '../src/clock.js';
 import { hashPassword, verifyPassword } from '../src/lib/crypto.js';
-import { freshPersonnel, gateId, locationId, record, setup, userId, verify, type TestEnv } from './helpers.js';
+import { freshPersonnel, gateId, locationId, record, setup, unitId, userId, verify, type TestEnv } from './helpers.js';
 
 let env: TestEnv;
 beforeEach(() => {
@@ -112,8 +112,13 @@ describe('site scope is enforced on every write path', () => {
   it('referenced users (delivery recipient, exception owner, handover recipient) must be at the site', async () => {
     const manager = await env.as('gm.manager');
     const lvHost = userId(env.db, 'lv.v12');
-    const d = await manager.post('/deliveries', { locationId: locationId(env.db, 'GMR'), category: 'PARCEL', company: 'X (Demo)', courierName: 'Y', recipientUserId: lvHost, recipientDepartment: 'A-1204', description: 'Box', itemCount: 1 });
+    const delivery = { locationId: locationId(env.db, 'GMR'), recipientUnitId: unitId(env.db, 'A-1204'), category: 'PARCEL', company: 'X (Demo)', courierName: 'Y', description: 'Box', itemCount: 1 };
+    const d = await manager.post('/deliveries', { ...delivery, recipientUserId: lvHost });
     expect(d.status).toBe(400);
+    // A host of another unit at the same site is never named on (or told of) this unit's delivery.
+    const neighbour = await manager.post('/deliveries', { ...delivery, recipientUserId: userId(env.db, 'gm.b0703') });
+    expect(neighbour.status).toBe(400);
+    expect((await manager.post('/deliveries', { ...delivery, recipientUserId: userId(env.db, 'gm.a1204b') })).status).toBe(200);
     const x = await manager.post('/exceptions', { locationId: locationId(env.db, 'GMR'), category: 'OTHER', title: 'T', description: 'D', responsibleUserId: lvHost });
     expect(x.status).toBe(400);
     const h = await manager.post('/handovers', { locationId: locationId(env.db, 'GMR'), shiftLabel: 'Day', handedOverTo: lvHost });
@@ -140,6 +145,7 @@ describe('workflow rules cannot be bypassed by clients', () => {
     const v = await manager.post('/visits', {
       locationId: locationId(env.db, 'GMR'),
       visitor: { fullName: 'Waiver Probe' },
+      hostUnitId: unitId(env.db, 'A-1204'),
       hostUserId: userId(env.db, 'gm.a1204'),
       approvingOfficerId: userId(env.db, 'gm.a1204'),
       purpose: 'Probe',
@@ -189,6 +195,7 @@ describe('data minimization', () => {
     const created = await manager.post('/visits', {
       locationId: locationId(env.db, 'GMR'),
       visitor: { fullName: 'Zephyrine Lookupprobe', phone: '+91 90000 77777', email: 'z@example.test' },
+      hostUnitId: unitId(env.db, 'A-1204'),
       hostUserId: userId(env.db, 'gm.a1204'),
       approvingOfficerId: userId(env.db, 'gm.a1204'),
       purpose: 'Probe',

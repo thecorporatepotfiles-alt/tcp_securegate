@@ -16,6 +16,7 @@ import { getSettings } from './settings.js';
 import { getPresence } from './movement.js';
 import { subjectNameSql } from './subjects.js';
 import {
+  APPROVAL_METHOD_LABEL,
   CONTRACTOR_CATEGORY_LABEL,
   EVENT_TYPES,
   PERSON_TYPE_LABEL,
@@ -26,6 +27,7 @@ import {
   RESULT_INFO,
   normalizePlate,
   type AlertType,
+  type ApprovalMethod,
   type EventType,
   type GateMode,
   type RegisterCategory,
@@ -98,6 +100,12 @@ const EXIT_PERMITTED_ON: ResultCode[] = [
   // Recorded inside here (e.g. admitted on temporary access or after review): leaving is still recordable.
   'WRONG_LOCATION',
 ];
+
+/**
+ * Lines kept for a record of another site (WRONG_LOCATION): which site it belongs
+ * to and the masked card presented — not that site's unit, host, purpose or work.
+ */
+const WRONG_SITE_LINES = ['Site', 'Registered at', 'Card / tag'];
 
 const ALERT_FOR_RESULT: Partial<Record<ResultCode, AlertType>> = {
   INVALID_CREDENTIAL: 'INVALID_CREDENTIAL',
@@ -252,6 +260,8 @@ function resolveContractorRecord(db: DB, gate: GateRow, contractorId: number, tz
     { label: 'Validity', value: `${c.valid_from} to ${c.valid_until}` },
     { label: 'Permitted hours', value: `${c.window_start}–${c.window_end} (${daysLabel(c.allowed_days)})` },
   ];
+  const served = (db.prepare('SELECT un.code FROM contractor_units cu JOIN units un ON un.id = cu.unit_id WHERE cu.contractor_id = ? ORDER BY un.code').all(c.id) as { code: string }[]).map((u) => u.code);
+  if (served.length) lines.splice(3, 0, { label: 'Units served', value: served.join(', ') });
   const base: Resolution = {
     result: 'VERIFIED',
     message: 'Access is valid for this site and time.',
@@ -346,9 +356,9 @@ function resolveVisitor(db: DB, orgId: number, gate: GateRow, input: string, tz:
   const v = db
     .prepare(
       `SELECT v.*, vr.full_name AS visitor_name, vr.company, h.display_name AS host_name, l.name AS location_name,
-              ve.display_registration AS vehicle_registration
+              ve.display_registration AS vehicle_registration, hu.code AS unit_code, hu.occupant_name AS unit_occupant
        FROM visits v JOIN visitors vr ON vr.id = v.visitor_id JOIN users h ON h.id = v.host_user_id
-       JOIN locations l ON l.id = v.location_id LEFT JOIN vehicles ve ON ve.id = v.vehicle_id WHERE v.id = ?`,
+       JOIN locations l ON l.id = v.location_id LEFT JOIN vehicles ve ON ve.id = v.vehicle_id LEFT JOIN units hu ON hu.id = v.host_unit_id WHERE v.id = ?`,
     )
     .get(visitId) as Record<string, any>;
   const activePass = db.prepare("SELECT * FROM visit_passes WHERE visit_id = ? AND status IN ('ACTIVE','USED') ORDER BY id DESC LIMIT 1").get(visitId) as
@@ -363,6 +373,11 @@ function resolveVisitor(db: DB, orgId: number, gate: GateRow, input: string, tz:
     { label: 'Site', value: v.location_name },
     { label: 'Valid', value: pass ? `${fmtDate(pass.valid_from, tz)} → ${fmtDate(pass.valid_until, tz)}` : 'No pass issued' },
   ];
+  if (v.unit_code) lines.splice(1, 0, { label: 'Unit', value: [v.unit_code, v.unit_occupant].filter(Boolean).join(' · ') });
+  if (v.approval_method) {
+    const by = APPROVAL_METHOD_LABEL[v.approval_method as ApprovalMethod];
+    lines.push({ label: 'Approval', value: v.intercom_confirmed_by ? `${by} (${v.intercom_confirmed_by})` : by });
+  }
   if (v.vehicle_registration) lines.push({ label: 'Vehicle', value: v.vehicle_registration });
   const base: Resolution = {
     result: 'VERIFIED',
@@ -615,6 +630,10 @@ export function verify(ctx: Ctx, body: unknown) {
       case 'DELIVERY':
         r = resolveDelivery(db, actor.orgId, gate, raw);
         break;
+    }
+
+    if (r.result === 'WRONG_LOCATION' && r.display) {
+      r = { ...r, display: { ...r.display, lines: r.display.lines.filter((l) => WRONG_SITE_LINES.includes(l.label)) } };
     }
 
     // Presence-aware outcome: what movement may be recorded next.

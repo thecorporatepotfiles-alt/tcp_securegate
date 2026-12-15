@@ -106,9 +106,23 @@ describe('migration 0003: sites and units', () => {
     db.prepare(
       "INSERT INTO vehicles (organization_id, registration_number, display_registration, category, owner_type, personnel_id, registered_location_id, created_at, updated_at) VALUES (1, 'DM01AB1234', 'DM 01 AB 1234', 'CAR', 'PERSONNEL', 1, 1, ?, ?)",
     ).run(now, now);
+    // Records using category codes of the former default lists.
+    const legacyVehicle = db.prepare(
+      "INSERT INTO vehicles (organization_id, registration_number, display_registration, category, owner_type, registered_location_id, created_at, updated_at) VALUES (1, ?, ?, ?, 'OTHER', 1, ?, ?)",
+    );
+    legacyVehicle.run('DM02CD2345', 'DM 02 CD 2345', 'MOTORCYCLE', now, now);
+    legacyVehicle.run('DM03EF3456', 'DM 03 EF 3456', 'TRUCK', now, now);
+    legacyVehicle.run('DM04GH4567', 'DM 04 GH 4567', 'OTHER', now, now);
+    db.prepare(
+      `INSERT INTO deliveries (organization_id, reference, location_id, category, company, courier_name, recipient_department, description, status, created_by, created_at, updated_at)
+       VALUES (1, 'DL-LEGACY-1', 1, 'COURIER', 'Old Courier (Demo)', 'Rider', 'Facility office', 'Envelope', 'DEPARTED', 1, ?, ?)`,
+    ).run(now, now);
 
     const result = migrate(db);
-    expect(result.applied).toEqual(['0003_sites_units.sql']);
+    expect(result.applied).toEqual(['0003_sites_units.sql', '0004_legacy_categories.sql']);
+    // Former default category codes map to the site defaults; an unmapped code stays as it was.
+    expect(all<{ c: string }>(db, 'SELECT category AS c FROM vehicles ORDER BY id').map((r) => r.c)).toEqual(['CAR', 'TWO_WHEELER', 'GOODS_VEHICLE', 'OTHER']);
+    expect(one(db, 'SELECT category FROM deliveries')).toEqual({ category: 'PARCEL' });
     expect(columns(db, 'personnel')).not.toContain('service_number');
     // The rename keeps the data and the uniqueness rule; legacy records without a unit become site staff.
     expect(one(db, 'SELECT member_code, person_type, unit_id, relationship FROM personnel')).toEqual({
@@ -123,7 +137,7 @@ describe('migration 0003: sites and units', () => {
         .run(now, now),
     ).toThrow();
     expect(one(db, 'SELECT site_type FROM locations')).toEqual({ site_type: null });
-    expect(one(db, 'SELECT unit_id, parking_slot FROM vehicles')).toEqual({ unit_id: null, parking_slot: null });
+    expect(one(db, 'SELECT unit_id, parking_slot FROM vehicles WHERE id = 1')).toEqual({ unit_id: null, parking_slot: null });
     expect(indexes(db, 'personnel')).not.toContain('personnel_unit');
     expect(migrate(db).applied).toEqual([]);
 
@@ -147,6 +161,15 @@ describe('migration 0003: sites and units', () => {
     expect(list.body.items[0]).not.toHaveProperty('rank');
     expect(list.body.items[0]).not.toHaveProperty('unit');
     expect(list.body.items[0]).not.toHaveProperty('serviceNumber');
+
+    // Editing an upgraded site never picks a site type for the administrator.
+    expect((await agent.patch('/api/admin/locations/1').set('X-SG-Request', '1').send({ addressNote: 'Gate 2 side' })).status).toBe(200);
+    expect(one(db, 'SELECT site_type FROM locations WHERE id = 1')).toEqual({ site_type: null });
+    expect((await agent.patch('/api/admin/locations/1').set('X-SG-Request', '1').send({ siteType: 'COMMERCIAL' })).status).toBe(200);
+    expect(one(db, 'SELECT site_type FROM locations WHERE id = 1')).toEqual({ site_type: 'COMMERCIAL' });
+    // A vehicle keeps a category that is no longer offered when it is saved unchanged; a new one must be offered.
+    expect((await agent.patch('/api/vehicles/4').set('X-SG-Request', '1').send({ category: 'OTHER', colour: 'Grey' })).status).toBe(200);
+    expect((await agent.patch('/api/vehicles/1').set('X-SG-Request', '1').send({ category: 'OTHER' })).status).toBe(400);
     db.close();
   });
 });

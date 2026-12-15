@@ -8,6 +8,7 @@ import { likeParam, parse, zDate } from '../lib/http.js';
 import { toCsv } from '../lib/csv.js';
 import { audit } from './audit.js';
 import { subjectNameSql, subjectOrgSql, subjectRefSql } from './subjects.js';
+import { blockUnitsSql, unitFilterSql } from './units.js';
 import type { Permission } from '../../../shared/constants.js';
 
 type ColType = 'datetime' | 'date' | 'text' | 'number' | 'status' | 'bool';
@@ -31,7 +32,12 @@ interface ReportDef {
   search: string[];
   sortable: string[];
   defaultSort: string;
-  filters: { gate?: boolean; category?: string[]; status?: string[] };
+  /**
+   * unit: the report can be narrowed to one unit or block — 'subject' for movement
+   * (people, visitors, staff, vehicles, deliveries of the unit), 'column' for rows
+   * carrying unitId and unitBlock.
+   */
+  filters: { gate?: boolean; category?: string[]; status?: string[]; unit?: 'subject' | 'column' };
   /** Rows with a NULL location are only visible to all-location users. */
   allowNullLocation?: boolean;
 }
@@ -83,6 +89,7 @@ const VISIT_COLUMNS: Column[] = [
   { key: 'enteredAt', label: 'Entered', type: 'datetime' },
   { key: 'exitedAt', label: 'Exited', type: 'datetime' },
   { key: 'source', label: 'Source', type: 'status' },
+  { key: 'approvalMethod', label: 'Approved by', type: 'status' },
 ];
 
 const visitSource = (where = '') => () => ({
@@ -90,6 +97,7 @@ const visitSource = (where = '') => () => ({
                (SELECT un.code FROM units un WHERE un.id = v.host_unit_id) AS hostUnitCode, v.purpose, v.destination,
                v.location_id AS locationId, l.name AS locationName, v.visit_date AS visitDate, v.expected_arrival AS expectedArrival,
                v.expected_departure AS expectedDeparture, v.status, v.entered_at AS enteredAt, v.exited_at AS exitedAt, v.source,
+               v.approval_method AS approvalMethod, v.host_unit_id AS unitId, (SELECT un.block FROM units un WHERE un.id = v.host_unit_id) AS unitBlock,
                v.expected_arrival AS ts, v.organization_id AS orgId
         FROM visits v JOIN visitors vr ON vr.id = v.visitor_id JOIN users h ON h.id = v.host_user_id JOIN locations l ON l.id = v.location_id ${where}`,
   params: [],
@@ -106,7 +114,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'subjectName', 'subjectReference', 'operatorName'],
     sortable: ['recordedAt', 'category', 'gateName', 'eventType'],
     defaultSort: 'recordedAt DESC',
-    filters: { gate: true, category: ['PERSONNEL', 'VISITOR', 'CONTRACTOR', 'VENDOR', 'SERVICE', 'TEMPORARY', 'DELIVERY', 'VEHICLE'], status: ['ENTRY', 'EXIT'] },
+    filters: { gate: true, category: ['PERSONNEL', 'VISITOR', 'CONTRACTOR', 'VENDOR', 'SERVICE', 'TEMPORARY', 'DELIVERY', 'VEHICLE'], status: ['ENTRY', 'EXIT'], unit: 'subject' },
   },
   {
     key: 'personnel-movement',
@@ -121,7 +129,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'subjectName', 'subjectReference', 'subjectOrganization'],
     sortable: ['recordedAt', 'gateName', 'eventType'],
     defaultSort: 'recordedAt DESC',
-    filters: { gate: true, status: ['ENTRY', 'EXIT'] },
+    filters: { gate: true, status: ['ENTRY', 'EXIT'], unit: 'subject' },
   },
   {
     key: 'contractor-movement',
@@ -133,7 +141,8 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'subjectName', 'subjectReference', 'subjectOrganization'],
     sortable: ['recordedAt', 'gateName', 'eventType'],
     defaultSort: 'recordedAt DESC',
-    filters: { gate: true, status: ['ENTRY', 'EXIT'] },
+    // Contractors such as interior works crews may serve units: narrow to one flat or block.
+    filters: { gate: true, status: ['ENTRY', 'EXIT'], unit: 'subject' },
   },
   {
     key: 'vendor-visits',
@@ -145,7 +154,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'subjectName', 'subjectReference', 'subjectOrganization'],
     sortable: ['recordedAt', 'gateName', 'eventType'],
     defaultSort: 'recordedAt DESC',
-    filters: { gate: true, status: ['ENTRY', 'EXIT'] },
+    filters: { gate: true, status: ['ENTRY', 'EXIT'], unit: 'subject' },
   },
   {
     key: 'vehicle-movement',
@@ -157,7 +166,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'subjectName', 'subjectReference', 'driverReference'],
     sortable: ['recordedAt', 'gateName', 'eventType'],
     defaultSort: 'recordedAt DESC',
-    filters: { gate: true, status: ['ENTRY', 'EXIT'] },
+    filters: { gate: true, status: ['ENTRY', 'EXIT'], unit: 'subject' },
   },
   {
     key: 'visitor-register',
@@ -169,7 +178,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'visitorName', 'visitorCompany', 'hostName', 'hostUnitCode', 'destination'],
     sortable: ['expectedArrival', 'visitorName', 'status'],
     defaultSort: 'expectedArrival DESC',
-    filters: { status: ['EXPECTED', 'ARRIVED', 'HOST_NOTIFIED', 'WAITING', 'APPROVED', 'INSIDE', 'OVERDUE', 'EXITED', 'REJECTED', 'CANCELLED', 'EXPIRED'] },
+    filters: { status: ['EXPECTED', 'ARRIVED', 'HOST_NOTIFIED', 'WAITING', 'APPROVED', 'INSIDE', 'OVERDUE', 'EXITED', 'REJECTED', 'CANCELLED', 'EXPIRED'], unit: 'column' },
   },
   {
     key: 'active-visitors',
@@ -185,7 +194,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'visitorName', 'visitorCompany', 'hostName'],
     sortable: ['expectedDeparture', 'visitorName', 'status'],
     defaultSort: 'expectedDeparture ASC',
-    filters: {},
+    filters: { unit: 'column' },
   },
   {
     key: 'overdue-visits',
@@ -197,7 +206,7 @@ export const REPORTS: ReportDef[] = [
     search: ['reference', 'visitorName', 'visitorCompany', 'hostName'],
     sortable: ['expectedDeparture', 'visitorName', 'status'],
     defaultSort: 'expectedDeparture DESC',
-    filters: { status: ['OVERDUE', 'EXITED'] },
+    filters: { status: ['OVERDUE', 'EXITED'], unit: 'column' },
   },
   {
     key: 'temporary-access',
@@ -244,6 +253,8 @@ export const REPORTS: ReportDef[] = [
       { key: 'recipient', label: 'Recipient' },
       { key: 'recipientDepartment', label: 'Unit / team' },
       { key: 'itemCount', label: 'Items', type: 'number' },
+      { key: 'heldAtGate', label: 'Held at gate', type: 'bool' },
+      { key: 'collectedAt', label: 'Collected', type: 'datetime' },
       { key: 'locationName', label: 'Site' },
       { key: 'arrivedAt', label: 'Arrived', type: 'datetime' },
       { key: 'status', label: 'Status', type: 'status' },
@@ -255,14 +266,16 @@ export const REPORTS: ReportDef[] = [
       sql: `SELECT d.id, d.reference, d.category, d.company, d.courier_name AS courierName, COALESCE(ru.display_name, d.recipient_name) AS recipient,
                    d.recipient_department AS recipientDepartment, d.item_count AS itemCount, d.location_id AS locationId, l.name AS locationName,
                    d.gate_id AS gateId, d.arrived_at AS arrivedAt, d.status, COALESCE(d.received_by_name, rc.display_name) AS receivedBy, d.received_at AS receivedAt,
-                   d.departed_at AS departedAt, COALESCE(d.arrived_at, d.expected_at, d.created_at) AS ts, d.organization_id AS orgId
+                   d.departed_at AS departedAt, d.held_at_gate AS heldAtGate, d.collected_at AS collectedAt, d.recipient_unit_id AS unitId,
+                   (SELECT un.block FROM units un WHERE un.id = d.recipient_unit_id) AS unitBlock,
+                   COALESCE(d.arrived_at, d.expected_at, d.created_at) AS ts, d.organization_id AS orgId
             FROM deliveries d JOIN locations l ON l.id = d.location_id LEFT JOIN users ru ON ru.id = d.recipient_user_id LEFT JOIN users rc ON rc.id = d.received_by_user_id`,
       params: [],
     }),
     search: ['reference', 'company', 'courierName', 'recipient', 'recipientDepartment'],
     sortable: ['arrivedAt', 'status', 'company'],
     defaultSort: 'ts DESC',
-    filters: { gate: true, status: ['EXPECTED', 'ARRIVED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED', 'RECEIVED', 'DEPARTED', 'REJECTED', 'CANCELLED', 'RETURNED'] },
+    filters: { gate: true, status: ['EXPECTED', 'ARRIVED', 'AWAITING_AUTHORIZATION', 'AUTHORIZED', 'RECEIVED', 'DEPARTED', 'REJECTED', 'CANCELLED', 'RETURNED'], unit: 'column' },
   },
   {
     key: 'denied-verifications',
@@ -468,6 +481,8 @@ const reportQuery = z.object({
   gateId: z.coerce.number().int().positive().optional(),
   category: z.string().max(40).optional(),
   status: z.string().max(40).optional(),
+  unitId: z.coerce.number().int().positive().optional(),
+  block: z.string().trim().min(1).max(60).optional(),
   q: z.string().trim().max(100).optional(),
   sort: z.string().max(40).optional(),
   dir: z.enum(['asc', 'desc']).optional(),
@@ -527,6 +542,19 @@ function buildQuery(ctx: Ctx, def: ReportDef, q: z.infer<typeof reportQuery>) {
     where.push('r.status = ?');
     params.push(q.status);
   }
+  if (def.filters.unit === 'column' && q.unitId) {
+    where.push('r.unitId = ?');
+    params.push(q.unitId);
+  } else if (def.filters.unit === 'column' && q.block) {
+    const units = blockUnitsSql(ctx, q.block, q.locationId);
+    where.push(`r.unitId IN (${units.sql})`);
+    params.push(...units.params);
+  }
+  const unitFilter = def.filters.unit === 'subject' ? unitFilterSql(ctx, 'r.subjectType', 'r.subjectId', q) : null;
+  if (unitFilter) {
+    where.push(unitFilter.sql);
+    params.push(...unitFilter.params);
+  }
   if (q.q && def.search.length) {
     const like = likeParam(q.q);
     where.push(`(${def.search.map((c) => `CAST(r.${c} AS TEXT) LIKE ? ESCAPE '\\'`).join(' OR ')})`);
@@ -563,7 +591,7 @@ export function exportReportCsv(ctx: Ctx, key: string, raw: unknown): { filename
     entityId: def.key,
     entityRef: def.title,
     locationId: q.locationId ?? null,
-    metadata: { rows: rows.length, filters: { from: q.from, to: q.to, locationId: q.locationId, gateId: q.gateId, category: q.category, status: q.status, q: q.q } },
+    metadata: { rows: rows.length, filters: { from: q.from, to: q.to, locationId: q.locationId, gateId: q.gateId, category: q.category, status: q.status, unitId: q.unitId, block: q.block, q: q.q } },
   });
   return { filename: `securegate-${def.key}-${stamp}.csv`, csv, rows: rows.length };
 }

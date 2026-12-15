@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clock } from '../src/clock.js';
-import { gateId, locationId, record, setup, userId, verify, type TestEnv } from './helpers.js';
+import { gateId, locationId, record, setup, unitId, userId, verify, type TestEnv } from './helpers.js';
 
 let env: TestEnv;
 beforeEach(() => {
@@ -23,6 +23,7 @@ async function hostCreates(overrides: Record<string, unknown> = {}) {
   const res = await manager.post('/visits', {
     locationId: locationId(env.db, 'GMR'),
     visitor: { fullName: 'Rhea Test Visitor', company: 'Example Consulting (Demo)', phone: '+91 90000 11111' },
+    hostUnitId: unitId(env.db, 'A-1204'),
     hostUserId: userId(env.db, 'gm.a1204'),
     approvingOfficerId: userId(env.db, 'gm.a1204'),
     purpose: 'Family visit',
@@ -96,6 +97,9 @@ describe('visitor request & approval workflow', () => {
   });
 
   it('enforces segregation of duties: whoever registers a visit cannot also approve it', async () => {
+    // Without auto-approval of host invites, a host's invite needs someone else's decision.
+    const admin = await env.as('admin');
+    expect((await admin.put('/admin/settings/visit.autoApproveHostInvites', { value: false })).status).toBe(200);
     const host = await env.as('gm.a1204');
     const res = await host.post('/visits', {
       locationId: locationId(env.db, 'GMR'),
@@ -110,7 +114,7 @@ describe('visitor request & approval workflow', () => {
     expect(res.status).toBe(400);
   });
 
-  it('only the assigned approver can decide, and only once', async () => {
+  it('only the unit’s hosts can decide, and only once', async () => {
     const { res } = await hostCreates();
     const other = await env.as('lv.v12');
     expect((await other.post(`/visits/${res.body.id}/approve`, {})).status).toBe(404);
@@ -213,9 +217,8 @@ describe('walk-in visitors, host acknowledgement & waiting list', () => {
     const w = await guard.post('/gate/walk-in', {
       gateId: gateId(env.db, 'GMR-MAIN'),
       visitor: { fullName: 'Walk In Person', phone: '+91 90000 22222' },
-      hostUserId: userId(env.db, 'gm.a1204'),
+      hostUnitId: unitId(env.db, 'A-1204'),
       purpose: 'Friends visiting',
-      destination: 'Flat A-1204, Tower A',
       departureTime: '16:00',
     });
     expect(w.status).toBe(200);

@@ -9,7 +9,8 @@ import { addDays, dateRangeToUtc, localDate } from '../lib/time.js';
 import { audit } from './audit.js';
 import { getSettings } from './settings.js';
 import { subjectNameSql } from './subjects.js';
-import { UNIT_STATUSES, UNIT_TYPES, UNIT_TYPE_LABEL, VISIT_AWAITING_AUTHORIZATION, type UnitType } from '../../../shared/constants.js';
+import { decisionRouteSql } from './visitStatus.js';
+import { UNIT_STATUSES, UNIT_TYPES, UNIT_TYPE_LABEL, VISIT_AWAITING_AUTHORIZATION, type Permission, type UnitType } from '../../../shared/constants.js';
 
 // ---------------------------------------------------------------------------
 // Units (flats, villas, offices, shops) and their host accounts
@@ -198,49 +199,67 @@ export function listBlocks(ctx: Ctx, raw: unknown) {
 /**
  * Unit detail. Staff with units.view see units at their sites; a host sees
  * only its own unit (any other unit, here or elsewhere, is "not found").
+ * Each section needs its own view permission (or being the unit's host), so a
+ * guard — who has units.view for gate lookups — gets the unit, its hosts and
+ * counts, not who lives there, who is inside or the unit's history; hidden
+ * sections are null and presenceState is null without presence.view.
  */
 export function getUnit(ctx: Ctx, id: number) {
+  const { actor, db } = ctx;
   // Another unit is "not found" for a host, so the API never confirms that it exists.
-  if (ctx.actor.unitId !== id && !can(ctx.actor, 'units.view')) throw notFound('Unit');
+  if (actor.unitId !== id && !can(actor, 'units.view')) throw notFound('Unit');
   const row = assertUnitInScope(ctx, id);
-  const db = ctx.db;
+  const own = actsForUnit(actor, id);
+  const sees = (perm: Permission) => own || can(actor, perm);
+  // Presence is "who is home": site-wide presence holders, or the unit itself.
+  const presence = (alias: string) => (sees('presence.view') ? `${alias}.state` : 'NULL');
   const unit = db.prepare(`${UNIT_SELECT} WHERE un.id = ?`).get(row.id) as Record<string, unknown>;
-  const people = db
-    .prepare(
-      `SELECT p.id, p.full_name AS name, p.person_type AS personType, p.relationship, p.member_code AS memberCode, p.status, pr.state AS presenceState
-       FROM personnel p LEFT JOIN presence pr ON pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id
-       WHERE p.unit_id = ? ORDER BY p.status, CASE p.relationship WHEN 'Owner' THEN 0 WHEN 'Tenant' THEN 1 ELSE 2 END, p.full_name`,
-    )
-    .all(id);
-  const vehicles = db
-    .prepare(
-      `SELECT v.id, v.display_registration AS registration, v.category, v.make_model AS makeModel, v.colour, v.parking_slot AS parkingSlot,
-              v.authorization_status AS authorizationStatus, pr.state AS presenceState
-       FROM vehicles v LEFT JOIN presence pr ON pr.subject_type = 'VEHICLE' AND pr.subject_id = v.id WHERE v.unit_id = ? ORDER BY v.display_registration`,
-    )
-    .all(id);
-  const staff = db
-    .prepare(
-      `SELECT c.id, c.reference, c.full_name AS name, c.category, c.purpose AS role, cc.name AS companyName, c.status,
-              c.window_start AS windowStart, c.window_end AS windowEnd, c.allowed_days AS allowedDays, c.valid_until AS validUntil, pr.state AS presenceState
-       FROM contractor_units cu JOIN contractors c ON c.id = cu.contractor_id JOIN contractor_companies cc ON cc.id = c.company_id
-       LEFT JOIN presence pr ON pr.subject_type = 'CONTRACTOR' AND pr.subject_id = c.id
-       WHERE cu.unit_id = ? ORDER BY c.status, c.full_name`,
-    )
-    .all(id);
-  const recentVisits = db
-    .prepare(
-      `SELECT v.id, v.reference, vr.full_name AS visitorName, v.status, v.source, v.visit_date AS visitDate, v.expected_arrival AS expectedArrival,
-              v.approval_method AS approvalMethod
-       FROM visits v JOIN visitors vr ON vr.id = v.visitor_id WHERE v.host_unit_id = ? ORDER BY v.expected_arrival DESC, v.id DESC LIMIT 10`,
-    )
-    .all(id);
-  const recentDeliveries = db
-    .prepare(
-      `SELECT d.id, d.reference, d.company, d.category, d.status, d.arrived_at AS arrivedAt, d.held_at_gate AS heldAtGate, d.collected_at AS collectedAt
-       FROM deliveries d WHERE d.recipient_unit_id = ? ORDER BY COALESCE(d.arrived_at, d.expected_at, d.created_at) DESC, d.id DESC LIMIT 10`,
-    )
-    .all(id);
+  const people = sees('personnel.view')
+    ? db
+        .prepare(
+          `SELECT p.id, p.full_name AS name, p.person_type AS personType, p.relationship, p.member_code AS memberCode, p.status, ${presence('pr')} AS presenceState
+           FROM personnel p LEFT JOIN presence pr ON pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id
+           WHERE p.unit_id = ? ORDER BY p.status, CASE p.relationship WHEN 'Owner' THEN 0 WHEN 'Tenant' THEN 1 ELSE 2 END, p.full_name`,
+        )
+        .all(id)
+    : null;
+  const vehicles = sees('vehicles.view')
+    ? db
+        .prepare(
+          `SELECT v.id, v.display_registration AS registration, v.category, v.make_model AS makeModel, v.colour, v.parking_slot AS parkingSlot,
+                  v.authorization_status AS authorizationStatus, ${presence('pr')} AS presenceState
+           FROM vehicles v LEFT JOIN presence pr ON pr.subject_type = 'VEHICLE' AND pr.subject_id = v.id WHERE v.unit_id = ? ORDER BY v.display_registration`,
+        )
+        .all(id)
+    : null;
+  const staff = sees('contractors.view')
+    ? db
+        .prepare(
+          `SELECT c.id, c.reference, c.full_name AS name, c.category, c.purpose AS role, cc.name AS companyName, c.status,
+                  c.window_start AS windowStart, c.window_end AS windowEnd, c.allowed_days AS allowedDays, c.valid_until AS validUntil, ${presence('pr')} AS presenceState
+           FROM contractor_units cu JOIN contractors c ON c.id = cu.contractor_id JOIN contractor_companies cc ON cc.id = c.company_id
+           LEFT JOIN presence pr ON pr.subject_type = 'CONTRACTOR' AND pr.subject_id = c.id
+           WHERE cu.unit_id = ? ORDER BY c.status, c.full_name`,
+        )
+        .all(id)
+    : null;
+  const recentVisits = sees('visitors.view_all')
+    ? db
+        .prepare(
+          `SELECT v.id, v.reference, vr.full_name AS visitorName, v.status, v.source, v.visit_date AS visitDate, v.expected_arrival AS expectedArrival,
+                  v.approval_method AS approvalMethod
+           FROM visits v JOIN visitors vr ON vr.id = v.visitor_id WHERE v.host_unit_id = ? ORDER BY v.expected_arrival DESC, v.id DESC LIMIT 10`,
+        )
+        .all(id)
+    : null;
+  const recentDeliveries = sees('deliveries.view')
+    ? db
+        .prepare(
+          `SELECT d.id, d.reference, d.company, d.category, d.status, d.arrived_at AS arrivedAt, d.held_at_gate AS heldAtGate, d.collected_at AS collectedAt
+           FROM deliveries d WHERE d.recipient_unit_id = ? ORDER BY COALESCE(d.arrived_at, d.expected_at, d.created_at) DESC, d.id DESC LIMIT 10`,
+        )
+        .all(id)
+    : null;
   return {
     ...unit,
     people,
@@ -249,7 +268,7 @@ export function getUnit(ctx: Ctx, id: number) {
     staff,
     recentVisits,
     recentDeliveries,
-    canManage: can(ctx.actor, 'units.manage'),
+    canManage: can(actor, 'units.manage'),
   };
 }
 
@@ -342,23 +361,23 @@ export function lookupUnits(ctx: Ctx, raw: unknown) {
   const scope = sqlIn('un.location_id', scopeIds(ctx.actor, q.locationId));
   const where = [scope.sql, 'un.organization_id = ?'];
   const params: unknown[] = [...scope.params, ctx.actor.orgId];
-  let rank = '0';
-  const rankParams: unknown[] = [];
+  let priority = '0';
+  const priorityParams: unknown[] = [];
   if (q.q) {
     const s = unitSearch(q.q);
     where.push(s.sql);
     params.push(...s.params);
     // Exact code first, then codes starting with the text, then the rest.
-    rank = "CASE WHEN un.code = ? THEN 0 WHEN un.code LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END";
-    rankParams.push(q.q.toUpperCase(), `${likeParam(q.q).slice(1)}`);
+    priority = "CASE WHEN un.code = ? THEN 0 WHEN un.code LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END";
+    priorityParams.push(q.q.toUpperCase(), likeParam(q.q).slice(1));
   }
   const rows = ctx.db
     .prepare(
       `SELECT un.id, un.code, un.block, un.unit_type AS unitType, un.occupant_name AS occupantName, un.status, un.location_id AS locationId,
               (SELECT COUNT(*) FROM users u WHERE u.unit_id = un.id AND u.is_active = 1) AS hostCount
-       FROM units un WHERE ${where.join(' AND ')} ORDER BY ${rank}, un.code LIMIT 15`,
+       FROM units un WHERE ${where.join(' AND ')} ORDER BY ${priority}, un.code LIMIT 15`,
     )
-    .all(...params, ...rankParams) as (Record<string, unknown> & { id: number })[];
+    .all(...params, ...priorityParams) as (Record<string, unknown> & { id: number })[];
   if (!rows.length) return [];
   const hosts = ctx.db
     .prepare(`SELECT u.unit_id AS unitId, u.id AS userId, u.display_name AS name FROM users u WHERE u.is_active = 1 AND u.unit_id IN (${rows.map(() => '?').join(',')}) ORDER BY u.display_name`)
@@ -428,9 +447,9 @@ export function myHome(ctx: Ctx) {
   const pending = (db
     .prepare(
       `SELECT ${visitCols}, v.created_by AS createdById, cb.display_name AS createdByName,
-              CASE WHEN v.approving_officer_id = ? OR EXISTS (SELECT 1 FROM users ax WHERE ax.id = v.approving_officer_id AND ax.unit_id = v.host_unit_id)
-                   THEN 1 ELSE 0 END AS unitDecides
-       ${visitFrom} JOIN users cb ON cb.id = v.created_by
+              ${decisionRouteSql(settings['visit.allowSelfApproval'])} AS decisionRoute,
+              CASE WHEN v.approving_officer_id = ? OR ao.unit_id = v.host_unit_id THEN 1 ELSE 0 END AS unitDecides
+       ${visitFrom} JOIN users cb ON cb.id = v.created_by JOIN users ao ON ao.id = v.approving_officer_id
        WHERE v.host_unit_id = ? AND v.status IN (${awaiting}) ORDER BY v.expected_arrival LIMIT 50`,
     )
     .all(actor.userId, unitId) as (Record<string, unknown> & { createdById: number; unitDecides: number })[]).map(({ createdById, unitDecides, ...v }) => ({
@@ -520,4 +539,45 @@ export function myHome(ctx: Ctx) {
     vehicles,
     recentActivity,
   };
+}
+
+/**
+ * Movement subjects linked to a set of units: the people living or working
+ * there, their visitors, the staff serving them, their vehicles and their
+ * deliveries. `units` yields unit ids (a "?" or a subquery); its parameters
+ * repeat once per branch (unitSubjectParams).
+ */
+export function unitSubjectSql(typeCol: string, idCol: string, units: string): string {
+  return `((${typeCol} = 'PERSONNEL' AND ${idCol} IN (SELECT id FROM personnel WHERE unit_id IN (${units})))
+    OR (${typeCol} = 'VISITOR' AND ${idCol} IN (SELECT id FROM visits WHERE host_unit_id IN (${units})))
+    OR (${typeCol} = 'CONTRACTOR' AND ${idCol} IN (SELECT contractor_id FROM contractor_units WHERE unit_id IN (${units})))
+    OR (${typeCol} = 'VEHICLE' AND ${idCol} IN (SELECT id FROM vehicles WHERE unit_id IN (${units})))
+    OR (${typeCol} = 'DELIVERY' AND ${idCol} IN (SELECT id FROM deliveries WHERE recipient_unit_id IN (${units}))))`;
+}
+
+/**
+ * The units of a block, as a subquery: matched at the caller's sites (only the
+ * site asked for, when given). A block name used at more than one of those sites
+ * needs locationId, so two sites' "Tower A" are never merged.
+ */
+export function blockUnitsSql(ctx: Ctx, block: string, locationId?: number): { sql: string; params: unknown[] } {
+  const scope = sqlIn('location_id', scopeIds(ctx.actor, locationId));
+  const sites = ctx.db
+    .prepare(`SELECT DISTINCT location_id AS id FROM units WHERE organization_id = ? AND block = ? AND ${scope.sql}`)
+    .all(ctx.actor.orgId, block, ...scope.params) as { id: number }[];
+  if (sites.length > 1) throw badRequest(`locationId: ${block} is a block name at more than one site. Select the site.`);
+  return { sql: 'SELECT id FROM units WHERE organization_id = ? AND location_id = ? AND block = ?', params: [ctx.actor.orgId, sites[0]?.id ?? null, block] };
+}
+
+/** The unit filter of a register or report: one unit, or every unit of a block (see blockUnitsSql). */
+export function unitFilterSql(
+  ctx: Ctx,
+  typeCol: string,
+  idCol: string,
+  f: { unitId?: number; block?: string; locationId?: number },
+): { sql: string; params: unknown[] } | null {
+  if (f.unitId) return { sql: unitSubjectSql(typeCol, idCol, '?'), params: Array(5).fill(f.unitId) };
+  if (!f.block) return null;
+  const units = blockUnitsSql(ctx, f.block, f.locationId);
+  return { sql: unitSubjectSql(typeCol, idCol, units.sql), params: Array.from({ length: 5 }, () => units.params).flat() };
 }

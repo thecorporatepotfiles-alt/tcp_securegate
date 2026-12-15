@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clock } from '../src/clock.js';
-import { freshPersonnel, gateId, locationId, record, setup, userId, verify, type TestEnv } from './helpers.js';
+import { freshPersonnel, gateId, locationId, record, setup, unitId, userId, verify, type TestEnv } from './helpers.js';
 
 let env: TestEnv;
 beforeEach(() => {
@@ -108,13 +108,14 @@ describe('deliveries', () => {
       category: 'PARCEL',
       company: 'Test Couriers (Demo)',
       courierName: 'Courier Person',
+      recipientUnitId: unitId(env.db, 'A-1204'),
       recipientUserId: userId(env.db, 'gm.a1204'),
-      recipientDepartment: 'A-1204',
       description: 'Two boxes',
       itemCount: 2,
     });
     expect(arrive.status).toBe(200);
     expect(arrive.body.status).toBe('AWAITING_AUTHORIZATION');
+    expect(arrive.body).toMatchObject({ recipientUnitCode: 'A-1204', recipientDepartment: 'A-1204', recipientName: 'Mehta family', heldAtGate: 0, collectedAt: null });
     const id = arrive.body.id;
     const host = await env.as('gm.a1204');
     const mine = await host.get('/deliveries', { mine: true });
@@ -147,7 +148,7 @@ describe('deliveries', () => {
 
   it('a courier leaving without receipt requires a reason and marks the delivery returned', async () => {
     const guard = await env.as('gm.guard');
-    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'GMR-SERVICE'), category: 'FOOD', company: 'Food Co (Demo)', courierName: 'Rider', recipientDepartment: 'B-0703', description: 'Lunch', itemCount: 1 });
+    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'GMR-SERVICE'), category: 'FOOD', company: 'Food Co (Demo)', courierName: 'Rider', recipientUnitId: unitId(env.db, 'B-0703'), description: 'Lunch', itemCount: 1 });
     expect((await guard.post(`/gate/deliveries/${arrive.body.id}/depart`, { gateId: gateId(env.db, 'GMR-SERVICE') })).status).toBe(400);
     const d = await guard.post(`/gate/deliveries/${arrive.body.id}/depart`, { gateId: gateId(env.db, 'GMR-SERVICE'), reason: 'Recipient unavailable' });
     expect(d.body.status).toBe('RETURNED');
@@ -155,7 +156,7 @@ describe('deliveries', () => {
 
   it('guards cannot authorize deliveries unless configured', async () => {
     const guard = await env.as('gm.guard');
-    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'GMR-SERVICE'), category: 'DOCUMENTS', company: 'X (Demo)', courierName: 'Y', recipientDepartment: 'C-0101', description: 'Envelope', itemCount: 1 });
+    const arrive = await guard.post('/gate/deliveries', { gateId: gateId(env.db, 'GMR-SERVICE'), category: 'DOCUMENTS', company: 'X (Demo)', courierName: 'Y', recipientUnitId: unitId(env.db, 'C-0101'), description: 'Envelope', itemCount: 1 });
     expect((await guard.post(`/deliveries/${arrive.body.id}/authorize`, {})).status).toBe(403);
   });
 

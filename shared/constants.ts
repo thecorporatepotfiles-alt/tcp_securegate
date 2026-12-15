@@ -242,6 +242,20 @@ export const APPROVAL_METHOD_LABEL: Record<ApprovalMethod, string> = {
   STAFF: 'Approved by site staff',
 };
 
+/**
+ * Who can decide a visit that awaits approval. UNIT: any host account of the
+ * unit, in the app. APPROVER: the assigned approver, in the app. GATE: nobody
+ * can approve it in the app, so the guard confirms it with the unit by intercom
+ * or phone once the visitor is at the gate.
+ */
+export const VISIT_DECISION_ROUTES = ['UNIT', 'APPROVER', 'GATE'] as const;
+export type VisitDecisionRoute = (typeof VISIT_DECISION_ROUTES)[number];
+export const VISIT_DECISION_ROUTE_LABEL: Record<VisitDecisionRoute, string> = {
+  UNIT: 'Awaiting the unit’s decision',
+  APPROVER: 'Awaiting the approver',
+  GATE: 'To be confirmed by intercom at the gate',
+};
+
 // ---------------------------------------------------------------------------
 // Visitor statuses & transitions
 // ---------------------------------------------------------------------------

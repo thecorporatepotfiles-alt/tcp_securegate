@@ -8,12 +8,14 @@ import { raiseAlert } from './alerts.js';
 import { getSettings } from './settings.js';
 import { setVisitStatus, type VisitRow } from './visitStatus.js';
 import { notify } from './notifications.js';
+import { unitHostIds } from './units.js';
 
 export interface CheckResult {
   expiredVisits: number;
   overdueVisits: number;
   unclosedVisitAlerts: number;
   deliveryAckAlerts: number;
+  heldParcelAlerts: number;
   unresolvedExceptionAlerts: number;
   expiredCredentials: number;
   expiredReviews: number;
@@ -29,6 +31,7 @@ export function runScheduledChecks(db: DB, config: AppConfig): CheckResult {
     overdueVisits: 0,
     unclosedVisitAlerts: 0,
     deliveryAckAlerts: 0,
+    heldParcelAlerts: 0,
     unresolvedExceptionAlerts: 0,
     expiredCredentials: 0,
     expiredReviews: 0,
@@ -77,7 +80,7 @@ export function runScheduledChecks(db: DB, config: AppConfig): CheckResult {
         });
         notify(db, {
           orgId,
-          userIds: [v.host_user_id],
+          userIds: [v.host_user_id, ...unitHostIds(db, v.host_unit_id)],
           locationId: v.location_id,
           type: 'VISITOR_OVERDUE',
           title: `${v.visitor_name} is overdue`,
@@ -126,6 +129,29 @@ export function runScheduledChecks(db: DB, config: AppConfig): CheckResult {
           repeatWhileOpen: false,
         });
         if (r && !r.merged) result.deliveryAckAlerts++;
+      }
+
+      // 4b. Parcels held at the gate and not collected within the configured time.
+      const heldBefore = new Date(now.getTime() - settings['delivery.heldUncollectedHours'] * 3_600_000).toISOString();
+      const held = db
+        .prepare(
+          `SELECT d.id, d.reference, d.location_id, d.company, un.code AS unit FROM deliveries d LEFT JOIN units un ON un.id = d.recipient_unit_id
+           WHERE d.organization_id = ? AND d.held_at_gate = 1 AND d.collected_at IS NULL AND COALESCE(d.received_at, d.arrived_at) < ?`,
+        )
+        .all(orgId, heldBefore) as { id: number; reference: string; location_id: number; company: string; unit: string | null }[];
+      for (const d of held) {
+        const r = raiseAlert(db, actor, {
+          orgId,
+          locationId: d.location_id,
+          type: 'HELD_PARCEL_UNCOLLECTED',
+          description: `Parcel ${d.reference} (${d.company})${d.unit ? ` for ${d.unit}` : ''} has been held at the gate for over ${settings['delivery.heldUncollectedHours']}h without being collected.`,
+          relatedType: 'DELIVERY',
+          relatedId: d.id,
+          relatedReference: d.reference,
+          dedupeKey: `HELDPARCEL:${d.id}`,
+          repeatWhileOpen: false,
+        });
+        if (r && !r.merged) result.heldParcelAlerts++;
       }
 
       // 5. Administrative exceptions unresolved beyond the configured time.

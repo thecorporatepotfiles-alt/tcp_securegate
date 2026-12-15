@@ -195,6 +195,8 @@ interface FeaturedUnit {
   /** [name, relationship, has an access card] */
   members?: [string, string, boolean][];
   minPeople: number;
+  /** Always has a car (My home and the vehicle gate walkthrough show it). */
+  car?: boolean;
 }
 /** Units the demo walkthrough relies on (host accounts, privacy checks). Always occupied, never vacant or expired. */
 const FEATURED_UNITS: Record<string, FeaturedUnit> = {
@@ -204,6 +206,7 @@ const FEATURED_UNITS: Record<string, FeaturedUnit> = {
     tenure: 'Owner',
     members: [['Ananya Mehta', 'Owner', true], ['Rohan Mehta', 'Family member', true], ['Diya Mehta', 'Family member', false], ['Vivaan Mehta', 'Family member', false]],
     minPeople: 4,
+    car: true,
   },
   'GMR:A-1203': { occupant: 'Nair family', surname: 'Nair', tenure: 'Owner', members: [['Rakesh Nair', 'Owner', true], ['Smita Nair', 'Family member', true]], minPeople: 2 },
   'GMR:B-0703': { occupant: 'Qureshi family', surname: 'Qureshi', tenure: 'Tenant', members: [['Farhan Qureshi', 'Tenant', true], ['Fatima Qureshi', 'Family member', true]], minPeople: 2 },
@@ -213,6 +216,7 @@ const FEATURED_UNITS: Record<string, FeaturedUnit> = {
     tenure: 'Owner',
     members: [['Lakshmi Pillai', 'Owner', true], ['Arjun Pillai', 'Family member', true], ['Meera Pillai', 'Family member', true]],
     minPeople: 3,
+    car: true,
   },
   'OBP:B2-305': { occupant: 'Acme Analytics Pvt Ltd (Demo)', members: [['Karan Malhotra', 'Employee', true]], minPeople: 4 },
 };
@@ -770,6 +774,18 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     };
     // Daily help: cooks, maids, drivers and nannies, each serving one to four homes at one site.
     const homesAt = (site: SiteRec) => units.filter((u) => u.site === site && u.occupied && (u.unitType === 'FLAT' || u.unitType === 'VILLA'));
+    // Daily help names are unique too, so lookups and "X (Cook) entered" notices are never ambiguous.
+    for (const n of ['Sunita Devi', 'Kamala Bai', 'Ramesh Kumar']) usedNames.add(n);
+    const helpName = () => {
+      for (let i = 0; i < 40; i++) {
+        const n = `${pick(HELP_FIRST)} ${pick(HELP_LAST)}`;
+        if (!usedNames.has(n)) {
+          usedNames.add(n);
+          return n;
+        }
+      }
+      return uniqueName(pick(HELP_LAST));
+    };
     addStaff({ site: GMR, company: 'Independent (Demo)', category: 'SERVICE', name: 'Sunita Devi', purpose: 'Cook', units: [unitByCode(GMR, 'A-1204')], window: ['06:30', '10:30'], days: '1111110', card: true, help: true });
     addStaff({ site: GMR, company: 'Independent (Demo)', category: 'SERVICE', name: 'Kamala Bai', purpose: 'Maid', units: ['A-1204', 'A-1203', 'B-0703'].map((c) => unitByCode(GMR, c)), window: ['08:00', '12:00'], days: '1111111', help: true });
     addStaff({ site: LVV, company: 'Independent (Demo)', category: 'SERVICE', name: 'Ramesh Kumar', purpose: 'Driver', units: [unitByCode(LVV, 'V-12')], window: ['07:30', '20:30'], days: '1111110', card: true, help: true });
@@ -785,7 +801,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
         site,
         company: 'Independent (Demo)',
         category: 'SERVICE',
-        name: `${pick(HELP_FIRST)} ${pick(HELP_LAST)}`,
+        name: helpName(),
         purpose: role.role,
         units: [...served],
         window: pick(role.windows),
@@ -800,8 +816,18 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     for (const site of operational) {
       const commercial = site.siteType !== 'RESIDENTIAL';
       const agency = commercial ? 'BrightClean Facility Services (Demo)' : 'GreenThumb Landscaping (Demo)';
+      // Housekeeping works in two shifts, so at any hour one crew member is off duty (a demo "outside permitted hours" pass).
       for (let i = 0; i < (commercial ? 4 : 2); i++)
-        addStaff({ site, company: agency, category: 'SERVICE', name: uniqueName(), purpose: commercial ? 'Housekeeping — common areas' : 'Garden maintenance', window: ['07:00', '19:00'], days: '1111111', card: i % 2 === 0 });
+        addStaff({
+          site,
+          company: agency,
+          category: 'SERVICE',
+          name: uniqueName(),
+          purpose: commercial ? 'Housekeeping — common areas' : 'Garden maintenance',
+          window: commercial ? (i % 2 === 0 ? ['06:00', '14:00'] : ['14:00', '22:00']) : ['07:00', '19:00'],
+          days: '1111111',
+          card: i % 2 === 0,
+        });
       addStaff({ site, company: 'SafeHands Pest Control (Demo)', category: 'VENDOR', name: uniqueName(), purpose: 'Pest control — quarterly treatment', window: ['09:00', '18:00'], days: '1111110' });
       addStaff({ site, company: 'QuickFix Plumbing (Demo)', category: 'VENDOR', name: uniqueName(), purpose: 'Plumbing repairs on call', window: ['00:00', '23:59'], days: '1111111' });
       addStaff({ site, company: 'VoltLine Electricals (Demo)', category: 'VENDOR', name: uniqueName(), purpose: 'Electrical repairs', window: ['09:00', '18:00'], days: '1111110', expired: site === GMR });
@@ -887,7 +913,7 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
       const residential = u.unitType === 'FLAT' || u.unitType === 'VILLA';
       const wanted: string[] = [];
       if (residential) {
-        if (chance(u.unitType === 'VILLA' ? 0.85 : 0.55)) wanted.push('CAR');
+        if (chance(u.unitType === 'VILLA' ? 0.85 : 0.55) || FEATURED_UNITS[`${u.site.code}:${u.code}`]?.car) wanted.push('CAR');
         if (chance(0.3)) wanted.push('TWO_WHEELER');
       } else {
         for (let i = 0; i < Math.min(adults.length, u.unitType === 'SHOP' ? between(0, 1) : between(1, 3)); i++) wanted.push(chance(0.7) ? 'CAR' : 'TWO_WHEELER');
@@ -1181,8 +1207,10 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
           const arr = commercial ? atLocal(date, between(9, 16), pick([0, 15, 30, 45])) : atLocal(date, between(10, 19), pick([0, 15, 30, 45]));
           const dep = arr + between(1, 3) * H;
           const method = methodFor(unit);
-          const ent = method === 'INTERCOM' ? arr + between(4, 10) * MIN : arr + between(-20, 20) * MIN;
-          addVisit({ unit, status: 'EXITED', arrival: arr, departure: dep, enteredAt: ent, exitedAt: Math.max(ent + 20 * MIN, dep + between(-30, 40) * MIN), pass: 'USED', decision: 'APPROVED', method, vehicle: chance(0.2) });
+          // Walk-ins are approved at the gate: by intercom, or by a host of the unit in the app.
+          const walkIn = method === 'INTERCOM' || (method === 'HOST' && chance(0.5));
+          const ent = walkIn ? arr + between(4, 10) * MIN : arr + between(-20, 20) * MIN;
+          addVisit({ unit, status: 'EXITED', arrival: arr, departure: dep, enteredAt: ent, exitedAt: Math.max(ent + 20 * MIN, dep + between(-30, 40) * MIN), pass: 'USED', decision: 'APPROVED', method, walkIn, vehicle: chance(0.2) });
         }
         if (chance(0.35)) {
           const unit = visitUnit(site);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import QRCode from 'qrcode';
+import type { DB } from '../db/connection.js';
 import type { Ctx } from '../auth/context.js';
 import { assertInScope, can, requirePerm, scopeIds, sqlIn } from '../auth/context.js';
 import { clock } from '../clock.js';
@@ -11,6 +12,7 @@ import { nextRef, REF } from '../lib/refs.js';
 import { audit } from './audit.js';
 import { subjectHistory } from './movement.js';
 import { listCredentialsFor } from './personnel.js';
+import { attendanceToday, unitAtLocation } from './units.js';
 import { CONTRACTOR_CATEGORIES } from '../../../shared/constants.js';
 
 // ---------------------------------------------------------------------------
@@ -125,7 +127,36 @@ const CONTRACTOR_SELECT = `SELECT c.id, c.reference, c.full_name AS fullName, c.
   LEFT JOIN users su ON su.id = c.sponsor_user_id
   LEFT JOIN presence pr ON pr.subject_type = 'CONTRACTOR' AND pr.subject_id = c.id`;
 
+/** The units each record serves: [{id, code, occupantName}], keyed by contractor id. */
+function unitsServed(db: DB, contractorIds: number[]): Map<number, { id: number; code: string; occupantName: string | null }[]> {
+  const out = new Map<number, { id: number; code: string; occupantName: string | null }[]>();
+  if (!contractorIds.length) return out;
+  const scope = sqlIn('cu.contractor_id', contractorIds);
+  const rows = db
+    .prepare(
+      `SELECT cu.contractor_id AS contractorId, un.id, un.code, un.occupant_name AS occupantName
+       FROM contractor_units cu JOIN units un ON un.id = cu.unit_id WHERE ${scope.sql} ORDER BY un.code`,
+    )
+    .all(...scope.params) as { contractorId: number; id: number; code: string; occupantName: string | null }[];
+  for (const { contractorId, ...u } of rows) out.set(contractorId, [...(out.get(contractorId) ?? []), u]);
+  return out;
+}
+
+/** Units served must all be at the record's site (one message whether unknown or elsewhere). */
+function validateUnits(ctx: Ctx, unitIds: number[], locationId: number): number[] {
+  const ids = [...new Set(unitIds)];
+  for (const id of ids) unitAtLocation(ctx.db, ctx.actor.orgId, id, locationId);
+  return ids;
+}
+
+function replaceUnits(db: DB, contractorId: number, unitIds: number[]) {
+  db.prepare('DELETE FROM contractor_units WHERE contractor_id = ?').run(contractorId);
+  const ins = db.prepare('INSERT INTO contractor_units (contractor_id, unit_id) VALUES (?, ?)');
+  for (const u of unitIds) ins.run(contractorId, u);
+}
+
 const contractorListQuery = listQuery.extend({
+  unitId: z.coerce.number().int().positive().optional(),
   category: z.enum(CONTRACTOR_CATEGORIES).optional(),
   companyId: z.coerce.number().int().positive().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'CANCELLED']).optional(),
@@ -166,18 +197,26 @@ export function listContractors(ctx: Ctx, raw: unknown): Page<Record<string, unk
   }
   if (q.presence === 'INSIDE') where.push("pr.state = 'INSIDE'");
   if (q.presence === 'OUTSIDE') where.push("(pr.state IS NULL OR pr.state = 'OUTSIDE')");
+  if (q.unitId) {
+    where.push('EXISTS (SELECT 1 FROM contractor_units cu WHERE cu.contractor_id = c.id AND cu.unit_id = ?)');
+    params.push(q.unitId);
+  }
   if (q.q) {
     const like = likeParam(q.q);
-    where.push("(c.full_name LIKE ? ESCAPE '\\' OR c.reference LIKE ? ESCAPE '\\' OR cc.name LIKE ? ESCAPE '\\' OR c.purpose LIKE ? ESCAPE '\\' OR c.sponsoring_department LIKE ? ESCAPE '\\')");
-    params.push(like, like, like, like, like);
+    where.push(
+      "(c.full_name LIKE ? ESCAPE '\\' OR c.reference LIKE ? ESCAPE '\\' OR cc.name LIKE ? ESCAPE '\\' OR c.purpose LIKE ? ESCAPE '\\' OR c.sponsoring_department LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM contractor_units cu JOIN units un ON un.id = cu.unit_id WHERE cu.contractor_id = c.id AND un.code LIKE ? ESCAPE '\\'))",
+    );
+    params.push(like, like, like, like, like, like);
   }
   const whereSql = where.join(' AND ');
   const order = orderBy(q.sort, q.dir, { name: 'c.full_name', company: 'cc.name', validUntil: 'c.valid_until', reference: 'c.reference' }, 'c.full_name');
   const from = `FROM contractors c JOIN contractor_companies cc ON cc.id = c.company_id LEFT JOIN presence pr ON pr.subject_type = 'CONTRACTOR' AND pr.subject_id = c.id`;
   const total = (ctx.db.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${whereSql}`).get(...params) as { n: number }).n;
-  const items = ctx.db
+  const rows = ctx.db
     .prepare(`${CONTRACTOR_SELECT} WHERE ${whereSql} ORDER BY ${order}, c.id LIMIT ? OFFSET ?`)
-    .all(...params, q.pageSize, (q.page - 1) * q.pageSize) as Record<string, unknown>[];
+    .all(...params, q.pageSize, (q.page - 1) * q.pageSize) as (Record<string, unknown> & { id: number })[];
+  const served = unitsServed(ctx.db, rows.map((r) => r.id));
+  const items = rows.map((r) => ({ ...r, units: served.get(r.id) ?? [] }));
   return { items, total, page: q.page, pageSize: q.pageSize };
 }
 
@@ -196,6 +235,8 @@ export function getContractor(ctx: Ctx, id: number) {
     .all(id);
   return {
     ...c,
+    units: unitsServed(ctx.db, [id]).get(id) ?? [],
+    attendanceToday: attendanceToday(ctx, [id]).get(id),
     credentials: can(ctx.actor, 'credentials.view') ? listCredentialsFor(ctx.db, 'CONTRACTOR', id) : [],
     events: subjectHistory(ctx, 'CONTRACTOR', id, 100),
     temporaryAccess: tempAccess,
@@ -218,6 +259,8 @@ const contractorSchema = z.object({
   windowEnd: zTime.default('18:00'),
   allowedDays: z.string().regex(/^[01]{7}$/, 'Seven 0/1 flags, Monday first').default('1111100'),
   notes: zOptText(500),
+  /** Units served (daily help: the homes they work in), all at the record's site. Their hosts are told of entries and exits. */
+  unitIds: z.array(z.coerce.number().int().positive()).max(30).optional(),
 });
 
 export function createContractor(ctx: Ctx, body: unknown) {
@@ -226,6 +269,7 @@ export function createContractor(ctx: Ctx, body: unknown) {
   assertInScope(ctx.actor, input.locationId, 'Site');
   if (input.validUntil < input.validFrom) throw badRequest('Valid until must be on or after valid from');
   if (input.windowEnd <= input.windowStart) throw badRequest('Permitted hours end must be after start');
+  const unitIds = validateUnits(ctx, input.unitIds ?? [], input.locationId);
   return ctx.db.transaction(() => {
     const company = ctx.db.prepare('SELECT id, category, status FROM contractor_companies WHERE id = ? AND organization_id = ?').get(input.companyId, ctx.actor.orgId) as
       | { id: number; category: string; status: string }
@@ -263,7 +307,15 @@ export function createContractor(ctx: Ctx, body: unknown) {
         now,
       );
     const id = Number(info.lastInsertRowid);
-    audit(ctx, { action: 'contractor.create', entityType: 'contractor', entityId: id, entityRef: reference, locationId: input.locationId, metadata: { company: input.companyId, validUntil: input.validUntil } });
+    replaceUnits(ctx.db, id, unitIds);
+    audit(ctx, {
+      action: 'contractor.create',
+      entityType: 'contractor',
+      entityId: id,
+      entityRef: reference,
+      locationId: input.locationId,
+      metadata: { company: input.companyId, validUntil: input.validUntil, units: unitIds.length },
+    });
     return getContractor(ctx, id);
   })();
 }
@@ -279,6 +331,13 @@ export function updateContractor(ctx: Ctx, id: number, body: unknown) {
     if (until < from) throw badRequest('Valid until must be on or after valid from');
     if (input.status && input.status !== c.status && !input.statusReason) throw badRequest('A reason is required to change status');
     if (c.status === 'CANCELLED' && input.status && input.status !== 'CANCELLED') throw unprocessable('Cancelled records cannot be reactivated. Create a new record.', 'INVALID_TRANSITION');
+    // Units served stay at the record's site: moving it to another site needs the new site's units (or none).
+    const locationId = input.locationId ?? c.locationId;
+    const served = (ctx.db.prepare('SELECT unit_id FROM contractor_units WHERE contractor_id = ?').all(id) as { unit_id: number }[]).map((r) => r.unit_id);
+    if (input.locationId && input.locationId !== c.locationId && served.length && input.unitIds === undefined) {
+      throw badRequest('Choose the units served at the new site (or none) when moving this record to another site.');
+    }
+    const unitIds = input.unitIds !== undefined ? validateUnits(ctx, input.unitIds, locationId) : null;
     const map: Record<string, unknown> = {
       company_id: input.companyId,
       full_name: input.fullName,
@@ -299,13 +358,15 @@ export function updateContractor(ctx: Ctx, id: number, body: unknown) {
     };
     const set = Object.entries(map).filter(([, v]) => v !== undefined);
     if (set.length) ctx.db.prepare(`UPDATE contractors SET ${set.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...set.map(([, v]) => v), clock.nowIso(), id);
+    const unitsChanged = unitIds !== null && (unitIds.length !== served.length || unitIds.some((u) => !served.includes(u)));
+    if (unitsChanged) replaceUnits(ctx.db, id, unitIds!);
     audit(ctx, {
       action: input.status && input.status !== c.status ? `contractor.status.${input.status.toLowerCase()}` : 'contractor.update',
       entityType: 'contractor',
       entityId: id,
       entityRef: c.reference,
       locationId: c.locationId,
-      metadata: { changed: set.map(([k]) => k), reason: input.statusReason },
+      metadata: { changed: [...set.map(([k]) => k), ...(unitsChanged ? ['units'] : [])], reason: input.statusReason },
     });
     return getContractor(ctx, id);
   })();

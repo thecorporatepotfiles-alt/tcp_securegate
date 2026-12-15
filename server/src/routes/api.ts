@@ -48,6 +48,7 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   const patch = (path: string, fn: Handler) => r.patch(path, wrap(fn));
   const put = (path: string, fn: Handler) => r.put(path, wrap(fn));
   const locParam = (req: Request) => parse(z.object({ locationId: z.coerce.number().int().positive() }), req.query).locationId;
+  const unitParam = (req: Request) => parse(z.object({ unitId: z.coerce.number().int().positive().optional() }), req.query).unitId;
 
   // ---- Overview ------------------------------------------------------------
   get('/dashboard', (ctx, req) => dashboard.dashboardSummary(ctx, req.query));
@@ -68,12 +69,12 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   get('/gate/:gateId/hosts', (ctx, req) => {
     requirePerm(ctx.actor, 'gate.operate');
     const g = verification.loadGate(ctx, idParam(req, 'gateId'));
-    return visits.eligibleApprovers(ctx, g.location_id);
+    return visits.eligibleApprovers(ctx, g.location_id, unitParam(req));
   });
   get('/gate/:gateId/recipients', (ctx, req) => {
     requirePerm(ctx.actor, 'gate.operate');
     const g = verification.loadGate(ctx, idParam(req, 'gateId'));
-    return deliveries.deliveryRecipients(ctx, g.location_id);
+    return deliveries.deliveryRecipients(ctx, g.location_id, unitParam(req));
   });
   get('/gate/:gateId/demo-samples', (ctx, req) => demoSamples(ctx, idParam(req, 'gateId')));
   get('/gate/:gateId/alerts', (ctx, req) => {
@@ -82,6 +83,7 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   });
   post('/gate/visits/:id/arrive', (ctx, req) => visits.markArrived(ctx, idParam(req), req.body));
   post('/gate/walk-in', (ctx, req) => visits.registerWalkIn(ctx, req.body));
+  post('/gate/visits/:id/confirm-intercom', (ctx, req) => visits.confirmIntercom(ctx, idParam(req), req.body));
   post('/gate/deliveries', (ctx, req) => deliveries.createDelivery(ctx, { ...req.body, arrivedNow: true }));
   post('/gate/deliveries/:id/arrive', (ctx, req) => deliveries.recordDeliveryArrival(ctx, idParam(req), req.body));
   post('/gate/deliveries/:id/depart', (ctx, req) => deliveries.recordDeliveryDeparture(ctx, idParam(req), req.body));
@@ -153,6 +155,8 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   post('/deliveries/:id/reject', (ctx, req) => deliveries.rejectDelivery(ctx, idParam(req), req.body));
   post('/deliveries/:id/cancel', (ctx, req) => deliveries.cancelDelivery(ctx, idParam(req), req.body));
   post('/deliveries/:id/acknowledge', (ctx, req) => deliveries.acknowledgeReceipt(ctx, idParam(req), req.body));
+  post('/deliveries/:id/hold-at-gate', (ctx, req) => deliveries.holdAtGate(ctx, idParam(req), req.body));
+  post('/deliveries/:id/collected', (ctx, req) => deliveries.markCollected(ctx, idParam(req), req.body));
 
   // ---- Alerts, exceptions & handover -----------------------------------------
   get('/alerts', (ctx, req) => alerts.listAlerts(ctx, req.query));
@@ -205,9 +209,9 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   post('/notifications/:id/read', (ctx, req) => notifications.markNotificationRead(ctx, idParam(req)));
 
   // ---- Lookups ---------------------------------------------------------------
-  get('/lookups/approvers', (ctx, req) => visits.eligibleApprovers(ctx, locParam(req)));
-  get('/lookups/hosts', (ctx, req) => visits.eligibleHosts(ctx, locParam(req)));
-  get('/lookups/recipients', (ctx, req) => deliveries.deliveryRecipients(ctx, locParam(req)));
+  get('/lookups/approvers', (ctx, req) => visits.eligibleApprovers(ctx, locParam(req), unitParam(req)));
+  get('/lookups/hosts', (ctx, req) => visits.eligibleHosts(ctx, locParam(req), unitParam(req)));
+  get('/lookups/recipients', (ctx, req) => deliveries.deliveryRecipients(ctx, locParam(req), unitParam(req)));
   get('/lookups/units', (ctx, req) => units.lookupUnits(ctx, req.query));
   get('/lookups/personnel', (ctx, req) => personnel.lookupPersonnel(ctx, String(req.query.q ?? '')));
   get('/lookups/visitors', (ctx, req) => visits.searchVisitors(ctx, String(req.query.q ?? '')));

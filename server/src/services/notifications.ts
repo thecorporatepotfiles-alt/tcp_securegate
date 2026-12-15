@@ -31,7 +31,14 @@ export function notify(db: DB, n: NewNotification): void {
 }
 
 /**
- * Active users holding a permission who are explicitly assigned to the
+ * Accounts told about site-wide events are site staff: never a unit's host, even
+ * if a HOST role_permissions row outside HOST_PERMISSION_CEILING was left in the
+ * table (rolePermissions() ignores such rows; this SQL must too).
+ */
+const SITE_STAFF_ONLY = "u.unit_id IS NULL AND u.role_code <> 'HOST'";
+
+/**
+ * Active site staff holding a permission who are explicitly assigned to the
  * location. Falls back to all-location users (e.g. System Administrator) when
  * nobody is assigned, so notifications are never silently dropped.
  */
@@ -41,7 +48,7 @@ export function usersWithPermissionAt(db: DB, orgId: number, perm: Permission, l
       `SELECT DISTINCT u.id FROM users u
        JOIN role_permissions rp ON rp.role_code = u.role_code AND rp.permission_code = ?
        JOIN user_locations ul ON ul.user_id = u.id AND ul.location_id = ?
-       WHERE u.organization_id = ? AND u.is_active = 1`,
+       WHERE u.organization_id = ? AND u.is_active = 1 AND ${SITE_STAFF_ONLY}`,
     )
     .all(perm, locationId, orgId) as { id: number }[];
   if (local.length) return local.map((r) => r.id);
@@ -50,7 +57,7 @@ export function usersWithPermissionAt(db: DB, orgId: number, perm: Permission, l
     .prepare(
       `SELECT DISTINCT u.id FROM users u
        JOIN role_permissions rp ON rp.role_code = u.role_code AND rp.permission_code = ?
-       WHERE u.organization_id = ? AND u.is_active = 1 AND (u.all_locations = 1 OR u.role_code IN (${allLocRoles.map(() => '?').join(',')}))`,
+       WHERE u.organization_id = ? AND u.is_active = 1 AND ${SITE_STAFF_ONLY} AND (u.all_locations = 1 OR u.role_code IN (${allLocRoles.map(() => '?').join(',')}))`,
     )
     .all(perm, orgId, ...allLocRoles) as { id: number }[];
   return global.map((r) => r.id);

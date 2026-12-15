@@ -71,18 +71,30 @@ export function demoSamples(ctx: Ctx, gateId: number): Sample[] {
     ctx.actor.orgId,
   );
   if (wrongLoc) add({ mode: 'VISITOR', method: 'QR', label: `Pass issued for ${wrongLoc.loc}`, expected: label('WRONG_LOCATION'), input: makeAccessToken('VISIT_PASS', wrongLoc.nonce, secret) });
-  const pending = one<{ reference: string }>(`SELECT reference FROM visits WHERE location_id = ? AND status IN ('EXPECTED','WAITING') AND visit_date = ? LIMIT 1`, gate.location_id, today);
-  if (pending) add({ mode: 'VISITOR', method: 'REFERENCE', label: `Visit awaiting the unit’s approval (${pending.reference})`, expected: label('NOT_APPROVED'), input: pending.reference });
+  // Pre-registered visits first; otherwise a walk-in still waiting for the unit (in the app or by intercom).
+  const pending = one<{ reference: string; unit: string | null }>(
+    `SELECT v.reference, un.code AS unit FROM visits v LEFT JOIN units un ON un.id = v.host_unit_id
+     WHERE v.location_id = ? AND v.status IN ('EXPECTED','ARRIVED','HOST_NOTIFIED','WAITING') AND v.visit_date = ?
+     ORDER BY CASE v.status WHEN 'EXPECTED' THEN 0 WHEN 'WAITING' THEN 1 ELSE 2 END, v.id LIMIT 1`,
+    gate.location_id,
+    today,
+  );
+  if (pending) {
+    add({ mode: 'VISITOR', method: 'REFERENCE', label: `Visit awaiting the unit’s approval (${pending.reference}${pending.unit ? `, ${pending.unit}` : ''})`, expected: label('NOT_APPROVED'), input: pending.reference });
+  }
   add({ mode: 'VISITOR', method: 'QR', label: 'Forged / tampered QR code', expected: label('INVALID_PASS'), input: 'SGV1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBB' });
 
   // Residents', employees' and site staff's access cards
+  // Labels name the holder only for this site's records; another site's people and units stay undisclosed.
   const cred = (where: string, text: string, expected: string, ...p: unknown[]) => {
-    const row = one<{ n: string; name: string; unit: string | null }>(
-      `SELECT c.credential_number AS n, p.full_name AS name, un.code AS unit FROM credentials c JOIN personnel p ON p.id = c.personnel_id
+    const row = one<{ n: string; name: string; unit: string | null; here: number }>(
+      `SELECT c.credential_number AS n, p.full_name AS name, un.code AS unit,
+              EXISTS (SELECT 1 FROM personnel_locations px WHERE px.personnel_id = p.id AND px.location_id = ${gate.location_id}) AS here
+       FROM credentials c JOIN personnel p ON p.id = c.personnel_id
        LEFT JOIN units un ON un.id = p.unit_id WHERE ${where} ORDER BY c.id LIMIT 1`,
       ...p,
     );
-    if (row) add({ mode: 'PERSONNEL', method: 'MOCK_READER', label: `${text} — ${row.name}${row.unit ? ` (${row.unit})` : ''}`, expected, input: row.n });
+    if (row) add({ mode: 'PERSONNEL', method: 'MOCK_READER', label: row.here ? `${text} — ${row.name}${row.unit ? ` (${row.unit})` : ''}` : text, expected, input: row.n });
   };
   cred(
     `c.status = 'ACTIVE' AND c.is_temporary = 0 AND p.status = 'ACTIVE' AND (p.access_valid_until IS NULL OR p.access_valid_until >= ?)
@@ -103,33 +115,47 @@ export function demoSamples(ctx: Ctx, gateId: number): Sample[] {
   cred(`c.status = 'ACTIVE' AND p.status = 'INACTIVE' AND ${here}`, 'Card of someone who moved out or left', label('INACTIVE_PERSONNEL'), gate.location_id);
   cred(`c.is_temporary = 1 AND (c.status = 'EXPIRED' OR c.valid_until <= ?) AND ${here}`, 'Expired temporary card', label('EXPIRED_CREDENTIAL'), now, gate.location_id);
   cred(`c.status = 'REPLACED' AND ${here}`, 'Replaced card', label('INACTIVE_CREDENTIAL'), gate.location_id);
+  // A card otherwise valid (person's access and the card's validity current), so the site is what fails.
   cred(
     `c.status = 'ACTIVE' AND p.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM personnel_locations pl WHERE pl.personnel_id = p.id AND pl.location_id = ?)
+     AND (p.access_valid_until IS NULL OR p.access_valid_until >= ?) AND (p.access_valid_from IS NULL OR p.access_valid_from <= ?)
+     AND (c.valid_until IS NULL OR c.valid_until > ?)
      AND NOT EXISTS (SELECT 1 FROM presence pr WHERE pr.subject_type = 'PERSONNEL' AND pr.subject_id = p.id AND pr.state = 'INSIDE')`,
-    'Card from another site', label('WRONG_LOCATION'), gate.location_id,
+    'Card from another site', label('WRONG_LOCATION'), gate.location_id, today, today, now,
   );
   add({ mode: 'PERSONNEL', method: 'MOCK_READER', label: 'Unknown card', expected: label('INVALID_CREDENTIAL'), input: 'RF-00000000' });
 
   // Staff & vendors: daily help, vendors, contractors
   const contractor = (where: string, text: string, expected: string, ...p: unknown[]) => {
-    const row = one<{ nonce: string; name: string; purpose: string }>(
-      `SELECT k.access_nonce AS nonce, k.full_name AS name, k.purpose FROM contractors k JOIN contractor_companies cc ON cc.id = k.company_id
+    const row = one<{ nonce: string; name: string; purpose: string; here: number }>(
+      `SELECT k.access_nonce AS nonce, k.full_name AS name, k.purpose, k.location_id = ${gate.location_id} AS here
+       FROM contractors k JOIN contractor_companies cc ON cc.id = k.company_id
        WHERE ${where} ORDER BY k.id LIMIT 1`,
       ...p,
     );
-    if (row) add({ mode: 'CONTRACTOR', method: 'QR', label: `${text} — ${row.name} (${row.purpose})`, expected, input: makeAccessToken('CONTRACTOR', row.nonce, secret) });
+    if (row) add({ mode: 'CONTRACTOR', method: 'QR', label: row.here ? `${text} — ${row.name} (${row.purpose})` : text, expected, input: makeAccessToken('CONTRACTOR', row.nonce, secret) });
   };
   const usable = "k.status = 'ACTIVE' AND cc.status = 'ACTIVE' AND k.valid_from <= ? AND k.valid_until >= ?";
   const zoned = zonedParts(clock.now(), ctx.config.timezone);
   const time = localTime(clock.now(), ctx.config.timezone);
   const withinHours = "k.window_start <= ? AND k.window_end >= ? AND substr(k.allowed_days, ? + 1, 1) = '1'";
   contractor(`k.location_id = ? AND ${usable} AND ${withinHours}`, 'Staff pass within permitted hours', label('VERIFIED'), gate.location_id, today, today, time, time, zoned.weekday);
-  contractor(
-    `k.location_id = ? AND k.category = 'SERVICE' AND ${usable} AND NOT (${withinHours})`,
-    'Daily help outside permitted hours',
-    label('OUTSIDE_PERMITTED_HOURS'),
+  // Daily help serving units first; at sites without daily help, the service staff on another shift.
+  const offHours = one<{ nonce: string; name: string; purpose: string; help: number }>(
+    `SELECT k.access_nonce AS nonce, k.full_name AS name, k.purpose, EXISTS (SELECT 1 FROM contractor_units cu WHERE cu.contractor_id = k.id) AS help
+     FROM contractors k JOIN contractor_companies cc ON cc.id = k.company_id
+     WHERE k.location_id = ? AND k.category = 'SERVICE' AND ${usable} AND NOT (${withinHours}) ORDER BY help DESC, k.id LIMIT 1`,
     gate.location_id, today, today, time, time, zoned.weekday,
   );
+  if (offHours) {
+    add({
+      mode: 'CONTRACTOR',
+      method: 'QR',
+      label: `${offHours.help ? 'Daily help' : 'Service staff'} outside permitted hours — ${offHours.name} (${offHours.purpose})`,
+      expected: label('OUTSIDE_PERMITTED_HOURS'),
+      input: makeAccessToken('CONTRACTOR', offHours.nonce, secret),
+    });
+  }
   contractor(`k.location_id <> ? AND k.organization_id = ? AND k.category = 'VENDOR' AND ${usable}`, 'Vendor registered at another site', label('WRONG_LOCATION'), gate.location_id, ctx.actor.orgId, today, today);
   contractor('k.location_id = ? AND k.valid_until < ?', 'Expired staff or vendor pass', label('EXPIRED_ACCESS'), gate.location_id, today);
   contractor("k.location_id = ? AND k.status <> 'ACTIVE'", 'Inactive staff or vendor record', label('INACTIVE_RECORD'), gate.location_id);
@@ -145,7 +171,11 @@ export function demoSamples(ctx: Ctx, gateId: number): Sample[] {
 
   // Vehicles
   const veh = (where: string, text: string, expected: string, ...p: unknown[]) => {
-    const row = one<{ reg: string; unit: string | null }>(`SELECT v.display_registration AS reg, un.code AS unit FROM vehicles v LEFT JOIN units un ON un.id = v.unit_id WHERE ${where} ORDER BY v.id LIMIT 1`, ...p);
+    const row = one<{ reg: string; unit: string | null }>(
+      `SELECT v.display_registration AS reg, CASE WHEN v.registered_location_id = ${gate.location_id} THEN un.code END AS unit
+       FROM vehicles v LEFT JOIN units un ON un.id = v.unit_id WHERE ${where} ORDER BY v.id LIMIT 1`,
+      ...p,
+    );
     if (row) add({ mode: 'VEHICLE', method: 'PLATE', label: `${text} — ${row.reg}${row.unit ? ` (${row.unit})` : ''}`, expected, input: row.reg });
   };
   veh(

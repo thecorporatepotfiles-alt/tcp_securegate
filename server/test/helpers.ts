@@ -83,6 +83,13 @@ export function locationId(db: DB, code: string): number {
   return id(db, 'SELECT id FROM locations WHERE code = ?', code);
 }
 
+/** A unit by code (optionally at one site: codes are unique per site). */
+export function unitId(db: DB, code: string, locationCode?: string): number {
+  return locationCode
+    ? id(db, 'SELECT un.id FROM units un JOIN locations l ON l.id = un.location_id WHERE un.code = ? AND l.code = ?', code, locationCode)
+    : id(db, 'SELECT id FROM units WHERE code = ? ORDER BY id LIMIT 1', code);
+}
+
 export function userId(db: DB, username: string): number {
   return id(db, 'SELECT id FROM users WHERE username = ?', username);
 }

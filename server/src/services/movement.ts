@@ -13,6 +13,7 @@ import { notify } from './notifications.js';
 import { getSettings } from './settings.js';
 import { setVisitStatus, type VisitRow } from './visitStatus.js';
 import { baseCategory, subjectLink, subjectNameSql, subjectOrgSql, subjectRefSql } from './subjects.js';
+import { contractorUnitHostIds, unitFilterSql, unitHostIds } from './units.js';
 import {
   EVENT_TYPES,
   REGISTER_CATEGORIES,
@@ -451,12 +452,12 @@ export function recordMovement(ctx: Ctx, body: unknown) {
     if (subjectType === 'VISITOR') {
       syncVisitFromEvents(db, actor, subjectId, `${input.eventType === 'ENTRY' ? 'Entry' : 'Exit'} recorded (${event.reference})`);
       const visit = db
-        .prepare('SELECT v.host_user_id, v.reference, vr.full_name, v.location_id FROM visits v JOIN visitors vr ON vr.id = v.visitor_id WHERE v.id = ?')
-        .get(subjectId) as { host_user_id: number; reference: string; full_name: string; location_id: number };
+        .prepare('SELECT v.host_user_id, v.host_unit_id, v.reference, vr.full_name, v.location_id FROM visits v JOIN visitors vr ON vr.id = v.visitor_id WHERE v.id = ?')
+        .get(subjectId) as { host_user_id: number; host_unit_id: number | null; reference: string; full_name: string; location_id: number };
       const gate = db.prepare('SELECT name FROM gates WHERE id = ?').get(attempt.gate_id) as { name: string };
       notify(db, {
         orgId: actor.orgId,
-        userIds: [visit.host_user_id],
+        userIds: [visit.host_user_id, ...unitHostIds(db, visit.host_unit_id)],
         locationId: visit.location_id,
         type: input.eventType === 'ENTRY' ? 'VISITOR_ENTERED' : 'VISITOR_EXITED',
         title: input.eventType === 'ENTRY' ? `${visit.full_name} has entered` : `${visit.full_name} has exited`,
@@ -465,6 +466,27 @@ export function recordMovement(ctx: Ctx, body: unknown) {
         relatedType: 'visit',
         relatedId: subjectId,
       });
+    }
+
+    // Daily help and vendors serving units: their hosts hear of each entry and exit (organization setting).
+    if (subjectType === 'CONTRACTOR' && settings['staff.notifyUnitsOnMovement']) {
+      const hosts = contractorUnitHostIds(db, subjectId);
+      if (hosts.length) {
+        const c = db.prepare('SELECT full_name, purpose FROM contractors WHERE id = ?').get(subjectId) as { full_name: string; purpose: string };
+        const gate = db.prepare('SELECT name FROM gates WHERE id = ?').get(attempt.gate_id) as { name: string };
+        const entered = input.eventType === 'ENTRY';
+        notify(db, {
+          orgId: actor.orgId,
+          userIds: hosts,
+          locationId: attempt.location_id,
+          type: entered ? 'STAFF_ENTERED' : 'STAFF_EXITED',
+          title: `${c.full_name} (${c.purpose}) ${entered ? 'entered' : 'left'} at ${gate.name}`,
+          body: `${entered ? 'Entry' : 'Exit'} recorded at ${gate.name} (${event.reference}).`,
+          link: '/home',
+          relatedType: 'contractor',
+          relatedId: subjectId,
+        });
+      }
     }
 
     audit(ctx, {
@@ -649,6 +671,9 @@ export const registerQuery = listQuery.extend({
   from: zDate.optional(),
   to: zDate.optional(),
   operatorId: z.coerce.number().int().positive().optional(),
+  /** Activity of one unit (or one block): its people, visitors, staff, vehicles and deliveries. */
+  unitId: z.coerce.number().int().positive().optional(),
+  block: z.string().trim().min(1).max(60).optional(),
 });
 
 export function buildRegisterWhere(ctx: Ctx, q: z.infer<typeof registerQuery>) {
@@ -681,6 +706,11 @@ export function buildRegisterWhere(ctx: Ctx, q: z.infer<typeof registerQuery>) {
   if (q.operatorId) {
     where.push('e.operator_user_id = ?');
     params.push(q.operatorId);
+  }
+  const unitFilter = unitFilterSql(ctx, 'e.subject_type', 'e.subject_id', q);
+  if (unitFilter) {
+    where.push(unitFilter.sql);
+    params.push(...unitFilter.params);
   }
   if (q.outcome === 'VOIDED') where.push('EXISTS (SELECT 1 FROM event_corrections c WHERE c.voided_event_id = e.id)');
   else if (q.outcome) {

@@ -273,6 +273,8 @@ export function listRoles(ctx: Ctx) {
     })),
     permissions: ALL_PERMISSIONS.map((p) => ({ code: p, ...PERMISSIONS[p] })),
     lockedAdminPermissions: LOCKED_ADMIN_PERMISSIONS,
+    /** The most the HOST role may hold: hosts only ever see their own unit. */
+    hostPermissionCeiling: HOST_PERMISSION_CEILING,
     canEdit: can(ctx.actor, 'roles.manage'),
   };
 }

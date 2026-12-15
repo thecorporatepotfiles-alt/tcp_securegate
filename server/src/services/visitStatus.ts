@@ -32,6 +32,27 @@ export interface VisitRow {
   exited_at: string | null;
 }
 
+/** An active account whose role grants visitors.approve (`u` is the users alias). */
+export const approvesVisitsSql = (u: string) =>
+  `(${u}.is_active = 1 AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_code = ${u}.role_code AND rp.permission_code = 'visitors.approve'))`;
+
+/**
+ * SQL for who can decide a visit awaiting approval (VisitDecisionRoute), or NULL
+ * once it is decided or closed. `v` is the visit and `ao` its assigned approver.
+ * UNIT when the approver is a host of the visit's unit and some host of the unit
+ * may decide (not the requester unless self-approval is allowed); APPROVER when
+ * the approver may decide; otherwise GATE: nobody can approve in the app and the
+ * guard confirms with the unit by intercom. Mirrors isDecider()/assertCanDecide().
+ */
+export function decisionRouteSql(selfApprovalAllowed: boolean): string {
+  const notRequester = (u: string) => (selfApprovalAllowed ? '1' : `${u}.id <> v.created_by`);
+  return `CASE WHEN v.status NOT IN ('EXPECTED','ARRIVED','HOST_NOTIFIED','WAITING') THEN NULL
+    WHEN v.host_unit_id IS NOT NULL AND ao.unit_id = v.host_unit_id THEN
+      CASE WHEN EXISTS (SELECT 1 FROM users ux WHERE ux.unit_id = v.host_unit_id AND ${approvesVisitsSql('ux')} AND ${notRequester('ux')}) THEN 'UNIT' ELSE 'GATE' END
+    WHEN ${approvesVisitsSql('ao')} AND ${notRequester('ao')} THEN 'APPROVER'
+    ELSE 'GATE' END`;
+}
+
 /** Apply a server-validated visit status transition and record it in the status history. */
 export function setVisitStatus(
   db: DB,
