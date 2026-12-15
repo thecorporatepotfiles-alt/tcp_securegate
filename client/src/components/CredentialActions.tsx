@@ -26,7 +26,7 @@ export function AssignCredentialModal({ open, onClose, holderType, holderId, inv
   const [validUntil, setValidUntil] = useState('');
   const [reason, setReason] = useState('');
   const m = useAction((body: unknown) => api.post('/credentials', body), {
-    success: 'Credential assigned',
+    success: 'Access card assigned',
     invalidate: [...invalidate, ['credentials']],
     onSuccess: () => {
       onClose();
@@ -38,7 +38,7 @@ export function AssignCredentialModal({ open, onClose, holderType, holderId, inv
     <Modal
       open={open}
       onClose={onClose}
-      title="Assign credential"
+      title="Assign access card"
       description="Enter the card/tag number manually or generate one with the mock reader. No hardware is connected."
       footer={
         <>
@@ -49,22 +49,22 @@ export function AssignCredentialModal({ open, onClose, holderType, holderId, inv
             disabled={number.trim().length < 6 || (temporary && !validUntil)}
             onClick={() => m.mutate({ holderType, holderId, credentialNumber: number.trim(), credentialType: type, temporary, validUntil: validUntil ? new Date(validUntil).toISOString() : null, reason: reason || null })}
           >
-            Assign credential
+            Assign access card
           </Button>
         </>
       }
     >
       <div className="grid gap-4">
         <div className="flex items-end gap-2">
-          <Input label="Credential number" required value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} placeholder="e.g. RF-8F3A21C4" containerClassName="flex-1" />
+          <Input label="Card number" required value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} placeholder="e.g. RF-8F3A21C4" containerClassName="flex-1" />
           <Button onClick={() => setNumber(mockCredentialNumber(temporary ? 'TC' : type === 'RFID_CARD' ? 'RF' : 'NF'))}>Mock reader</Button>
         </div>
-        <Checkbox label="Temporary credential" hint="Requires an expiry. Holder may keep one permanent and one temporary credential." checked={temporary} onChange={setTemporary} />
-        {!temporary && <Select label="Credential type" value={type} onChange={(e) => setType(e.target.value)} options={TYPE_OPTIONS} />}
+        <Checkbox label="Temporary card" hint="Requires an expiry. A holder may keep one permanent and one temporary card." checked={temporary} onChange={setTemporary} />
+        {!temporary && <Select label="Card type" value={type} onChange={(e) => setType(e.target.value)} options={TYPE_OPTIONS} />}
         <Input label={temporary ? 'Valid until' : 'Valid until (optional)'} type="datetime-local" required={temporary} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
         <Textarea label="Note (optional)" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
         <p className="text-xs text-ink-3">
-          <SimulatedTag /> {serverCopy('Personal details stay in the protected database', 'Personal details stay in the SecureGate database')}; the credential carries only this number.
+          <SimulatedTag /> {serverCopy('Personal details stay in the protected database', 'Personal details stay in the SecureGate database')}; the card carries only this number.
         </p>
       </div>
     </Modal>
@@ -72,7 +72,7 @@ export function AssignCredentialModal({ open, onClose, holderType, holderId, inv
 }
 
 type StatusAction = 'BLOCK' | 'REPORT_LOST' | 'DEACTIVATE' | 'REACTIVATE';
-const ACTION_LABEL: Record<StatusAction, string> = { BLOCK: 'Block credential', REPORT_LOST: 'Report lost', DEACTIVATE: 'Deactivate', REACTIVATE: 'Reactivate' };
+const ACTION_LABEL: Record<StatusAction, string> = { BLOCK: 'Block card', REPORT_LOST: 'Report lost', DEACTIVATE: 'Deactivate', REACTIVATE: 'Reactivate' };
 
 export function CredentialStatusModal({ credential, action, onClose, invalidate }: { credential: Row | null; action: StatusAction | 'REPLACE' | null; onClose: () => void; invalidate: unknown[][] }) {
   const [reason, setReason] = useState('');
@@ -85,12 +85,12 @@ export function CredentialStatusModal({ credential, action, onClose, invalidate 
     onClose();
   };
   const status = useAction((v: { id: number; action: string; reason: string }) => api.post(`/credentials/${v.id}/status`, { action: v.action, reason: v.reason }), {
-    success: 'Credential updated',
+    success: 'Access card updated',
     invalidate: [...invalidate, ['credentials']],
     onSuccess: done,
   });
   const replace = useAction((v: { id: number }) => api.post(`/credentials/${v.id}/replace`, { newCredentialNumber: newNumber.trim(), credentialType: newType, reason, markOldAs }), {
-    success: 'Replacement credential issued',
+    success: 'Replacement card issued',
     invalidate: [...invalidate, ['credentials']],
     onSuccess: done,
   });
@@ -100,8 +100,8 @@ export function CredentialStatusModal({ credential, action, onClose, invalidate 
     <Modal
       open
       onClose={done}
-      title={isReplace ? 'Replace credential' : ACTION_LABEL[action]}
-      description={`Credential ${credential.credentialNumber} · ${credential.holderName ?? ''}`}
+      title={isReplace ? 'Replace card' : ACTION_LABEL[action]}
+      description={`Card ${credential.credentialNumber} · ${credential.holderName ?? ''}`}
       footer={
         <>
           <Button onClick={done}>Cancel</Button>
@@ -117,16 +117,16 @@ export function CredentialStatusModal({ credential, action, onClose, invalidate 
       }
     >
       <div className="grid gap-4">
-        {(action === 'BLOCK' || action === 'REPORT_LOST') && <Notice tone="warning">Subsequent verification of this credential will be rejected and raise an alert.</Notice>}
+        {(action === 'BLOCK' || action === 'REPORT_LOST') && <Notice tone="warning">Later verification of this card will be rejected and raise an alert.</Notice>}
         {isReplace && (
           <>
             <div className="flex items-end gap-2">
-              <Input label="New credential number" required value={newNumber} onChange={(e) => setNewNumber(e.target.value.toUpperCase())} containerClassName="flex-1" />
+              <Input label="New card number" required value={newNumber} onChange={(e) => setNewNumber(e.target.value.toUpperCase())} containerClassName="flex-1" />
               <Button onClick={() => setNewNumber(mockCredentialNumber(newType === 'RFID_CARD' ? 'RF' : 'NF'))}>Mock reader</Button>
             </div>
-            <Select label="New credential type" value={newType} onChange={(e) => setNewType(e.target.value)} options={TYPE_OPTIONS} />
+            <Select label="New card type" value={newType} onChange={(e) => setNewType(e.target.value)} options={TYPE_OPTIONS} />
             <Select
-              label="Mark the old credential as"
+              label="Mark the old card as"
               value={markOldAs}
               onChange={(e) => setMarkOldAs(e.target.value)}
               options={[
@@ -137,13 +137,13 @@ export function CredentialStatusModal({ credential, action, onClose, invalidate 
             />
           </>
         )}
-        <Textarea label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Recorded in the credential history and audit trail" />
+        <Textarea label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Recorded in the card history and audit trail" />
       </div>
     </Modal>
   );
 }
 
-/** Credential list with management actions, used on personnel and contractor detail pages. */
+/** Credential list with management actions, used on the people and staff & vendor detail pages. */
 export function CredentialPanel({ credentials, holderType, holderId, canManage, invalidate }: { credentials: Row[]; holderType: 'PERSONNEL' | 'CONTRACTOR'; holderId: number; canManage: boolean; invalidate: unknown[][] }) {
   const [assignOpen, setAssignOpen] = useState(false);
   const [target, setTarget] = useState<{ c: Row; a: StatusAction | 'REPLACE' } | null>(null);
@@ -152,12 +152,12 @@ export function CredentialPanel({ credentials, holderType, holderId, canManage, 
       {canManage && (
         <div className="mb-3 flex justify-end">
           <Button size="sm" variant="primary" icon={<Plus className="size-4" />} onClick={() => setAssignOpen(true)}>
-            Assign credential
+            Assign access card
           </Button>
         </div>
       )}
       {credentials.length === 0 ? (
-        <EmptyState icon={<CreditCard className="size-5" />} title="No credentials assigned" description={canManage ? 'Assign a simulated RFID/NFC credential to enable gate verification.' : undefined} />
+        <EmptyState icon={<CreditCard className="size-5" />} title="No access cards assigned" description={canManage ? 'Assign a simulated RFID/NFC card or tag to enable gate verification.' : undefined} />
       ) : (
         <ul className="divide-y divide-line">
           {credentials.map((c) => (

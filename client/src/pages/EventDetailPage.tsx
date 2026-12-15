@@ -3,8 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Ban, FilePlus2, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { serverCopy } from '../lib/edition';
-import { fmtDateTime, titleCase } from '../lib/format';
+import { fmtDateTime, subjectOrgText, subjectRefText, titleCase } from '../lib/format';
+import { appPath } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { REGISTER_CATEGORY_LABEL, VERIFICATION_METHOD_LABEL, type RegisterCategory, type ResultCode, type VerificationMethod } from '../../../shared/constants';
 import { useAction } from '../components/toast';
@@ -16,6 +18,7 @@ import { MissingEventModal } from '../components/oversight/MissingEventModal';
 export default function EventDetailPage() {
   const id = Number(useParams().id);
   const key = ['events', 'detail', id];
+  const { me } = useAuth();
   const q = useQuery({ queryKey: key, queryFn: () => api.get<Row>(`/events/${id}`) });
   const [voidOpen, setVoidOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -38,7 +41,7 @@ export default function EventDetailPage() {
     <>
       <PageHeader
         back={{ to: '/register', label: 'Gate register' }}
-        eyebrow="Movement event"
+        eyebrow="Entry / exit record"
         title={
           <span className="flex flex-wrap items-center gap-3">
             <EventTypeBadge type={e.eventType} voided={e.voided} />
@@ -83,15 +86,15 @@ export default function EventDetailPage() {
               {
                 label: 'Subject',
                 value: (
-                  <Link to={e.link} className="font-medium text-forest-700 hover:text-forest-900">
+                  <Link to={appPath(e.link)} className="font-medium text-forest-700 hover:text-forest-900">
                     {e.subjectName ?? '—'}
                   </Link>
                 ),
               },
-              { label: 'Subject reference', value: e.subjectReference },
-              { label: 'Unit / organization', value: e.subjectOrganization },
+              { label: 'Subject reference', value: subjectRefText(e.subjectType, e.subjectReference, me?.options.vehicleCategories) },
+              { label: e.subjectType === 'VEHICLE' ? 'Owner' : 'Unit / company / team', value: subjectOrgText(e.subjectType, e.subjectOrganization) },
               { label: 'Record type', value: REGISTER_CATEGORY_LABEL[category] ?? titleCase(e.subjectType) },
-              { label: 'Location', value: e.locationName },
+              { label: 'Site', value: e.locationName },
               { label: 'Gate', value: e.gateName },
               { label: serverCopy('Recorded at (server)', 'Recorded at (device time)'), value: fmtDateTime(e.recordedAt) },
               { label: 'Reported occurrence time', value: fmtDateTime(e.reportedOccurredAt), hidden: !e.reportedOccurredAt },

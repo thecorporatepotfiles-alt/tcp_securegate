@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCheck, Eye } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fmtDateTime, titleCase } from '../lib/format';
+import { fmtDateTime, subjectTypeLabel, titleCase } from '../lib/format';
 import type { Row } from '../lib/types';
-import { ALERT_TYPE_INFO, type AlertType } from '../../../shared/constants';
+import { ALERT_TYPE_INFO, GATE_MODE_LABEL, VERIFICATION_METHOD_LABEL, type AlertType, type GateMode, type VerificationMethod } from '../../../shared/constants';
+import { paths } from '../lib/paths';
 import { useAction } from '../components/toast';
 import { Button, Card, CardHeader, ErrorState, KeyValue, Modal, Notice, PageHeader, Spinner, Textarea, Timeline } from '../components/ui';
 import { AlertStatusBadge, ResultBadge, SeverityBadge } from '../components/status';
@@ -70,10 +71,10 @@ export default function AlertDetailPage() {
           <p className="mb-5 text-sm leading-relaxed text-ink">{a.description}</p>
           <KeyValue
             items={[
-              { label: 'Location', value: a.locationName },
+              { label: 'Site', value: a.locationName },
               { label: 'Gate', value: a.gateName },
-              { label: 'Related record', value: related ? <Link to={related} className="text-forest-700 hover:underline">{a.relatedReference ?? `${titleCase(a.relatedType)} #${a.relatedId}`}</Link> : a.relatedReference },
-              { label: 'Related event', value: a.eventId ? <Link to={`/events/${a.eventId}`} className="text-forest-700 hover:underline">View event</Link> : null, hidden: !a.eventId },
+              { label: 'Related record', value: related ? <Link to={related} className="text-forest-700 hover:underline">{a.relatedReference ?? `${subjectTypeLabel(a.relatedType)} #${a.relatedId}`}</Link> : a.relatedReference },
+              { label: 'Related event', value: a.eventId ? <Link to={paths.event(a.eventId)} className="text-forest-700 hover:underline">View event</Link> : null, hidden: !a.eventId },
               { label: 'Occurrences', value: a.occurrenceCount },
               { label: 'First seen', value: fmtDateTime(a.firstSeenAt) },
               { label: 'Last seen', value: fmtDateTime(a.lastSeenAt) },
@@ -95,7 +96,7 @@ export default function AlertDetailPage() {
                 columns={1}
                 items={[
                   { label: 'Result', value: <ResultBadge result={a.attempt.resultCode} /> },
-                  { label: 'Record type / method', value: `${titleCase(a.attempt.mode)} · ${titleCase(a.attempt.method)}` },
+                  { label: 'Record type / method', value: `${GATE_MODE_LABEL[a.attempt.mode as GateMode] ?? titleCase(a.attempt.mode)} · ${VERIFICATION_METHOD_LABEL[a.attempt.method as VerificationMethod] ?? titleCase(a.attempt.method)}` },
                   { label: 'Presented', value: <span className="font-mono">{a.attempt.inputDisplay}</span> },
                   { label: 'Operator', value: a.attempt.operatorName },
                   { label: 'Time', value: fmtDateTime(a.attempt.createdAt) },

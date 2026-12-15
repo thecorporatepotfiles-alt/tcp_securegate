@@ -25,7 +25,8 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDate, fmtDateTime, fmtRelative, fmtTime, nowLocalTime, titleCase, todayLocal } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtRelative, fmtTime, nowLocalTime, shortSiteName, titleCase, todayLocal } from '../lib/format';
+import { appPath } from '../lib/paths';
 import type { Row } from '../lib/types';
 import {
   DELIVERY_STATUS_INFO,
@@ -42,7 +43,7 @@ import {
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Select, Spinner, StatTile } from '../components/ui';
 import { CategoryPill, EventTypeBadge } from '../components/status';
 import { ChartCard, SERIES, STATUS_COLOR } from '../components/charts/chartKit';
-import { ActivityLines, GroupedColumns, HorizontalBars } from '../components/charts/Charts';
+import { ActivityLines, HorizontalBars } from '../components/charts/Charts';
 import { DateRangeFilter, presetRange } from '../components/oversight/DateRangeFilter';
 
 interface Metric {
@@ -97,7 +98,10 @@ const ICONS: Record<string, typeof Users> = {
 
 /** Permission needed to open the page a metric links to (tile stays visible but unlinked otherwise). */
 const LINK_PERMS: [string, Permission[]][] = [
-  ['/personnel', ['personnel.view']],
+  ['/people', ['personnel.view']],
+  ['/units', ['units.view']],
+  ['/staff', ['contractors.view']],
+  ['/temporary-passes', ['temp_access.view']],
   ['/presence', ['presence.view']],
   ['/visitors', ['visitors.view', 'visitors.view_all']],
   ['/deliveries', ['deliveries.view', 'deliveries.manage', 'deliveries.acknowledge']],
@@ -129,7 +133,8 @@ export default function DashboardPage() {
     refetchInterval: 30_000,
   });
 
-  const linkFor = (link: string) => {
+  const linkFor = (serverLink: string) => {
+    const link = appPath(serverLink);
     const rule = LINK_PERMS.find(([prefix]) => link.startsWith(prefix));
     return !rule || can(...rule[1]) ? link : undefined;
   };
@@ -142,7 +147,8 @@ export default function DashboardPage() {
     const label = d?.charts.hourly ? b.label : dayLabel(b.bucket);
     return (d?.charts.hourly ? b.bucket > nowKey : b.bucket > todayLocal()) ? { ...b, label, entries: null, exits: null } : { ...b, label };
   });
-  const scopeLabel = location ? location.name : allowAll ? 'All authorized locations' : (locations[0]?.name ?? '');
+  const scopeLabel = location ? location.name : allowAll ? 'All sites' : (locations[0]?.name ?? '');
+  const siteCode = (name: string) => locations.find((l) => l.name === name)?.code ?? shortSiteName(name);
   const rangeLabel = values.from === values.to ? fmtDate(values.from) : `${fmtDate(values.from)} – ${fmtDate(values.to)}`;
 
   const renderTiles = (keys: string[]) =>
@@ -179,7 +185,7 @@ export default function DashboardPage() {
         <DateRangeFilter from={values.from} to={values.to} onChange={(from, to) => set({ from, to })} />
         {locations.length > 1 && (
           <Select
-            aria-label="Location"
+            aria-label="Site"
             className="w-auto max-w-[220px]"
             value={locationId ?? ''}
             onChange={(e) => {
@@ -187,7 +193,7 @@ export default function DashboardPage() {
               set({ gateId: '' });
             }}
           >
-            {allowAll && <option value="">All locations</option>}
+            {allowAll && <option value="">All sites</option>}
             {locations.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
@@ -289,8 +295,8 @@ export default function DashboardPage() {
 
             {d.charts.locationActivity.length > 1 && (
               <ChartCard
-                title="Location-wise activity"
-                subtitle="Valid entries and exits per location"
+                title="Site-wise activity"
+                subtitle="Valid entries and exits per site"
                 legend={[
                   { label: 'Entries', color: SERIES.s1 },
                   { label: 'Exits', color: SERIES.s2 },
@@ -298,16 +304,19 @@ export default function DashboardPage() {
                 empty={d.charts.locationActivity.every((l) => l.entries + l.exits === 0)}
                 table={{
                   columns: [
-                    { key: 'name', label: 'Location' },
+                    { key: 'name', label: 'Site' },
                     { key: 'entries', label: 'Entries', numeric: true },
                     { key: 'exits', label: 'Exits', numeric: true },
                   ],
                   rows: d.charts.locationActivity,
                 }}
               >
-                <GroupedColumns
-                  data={d.charts.locationActivity.map((l) => ({ ...l, short: l.name.replace(/^Location /, '').replace(' (Demo)', '').replace('Headquarters', 'HQ') }))}
-                  xKey="short"
+                {/* Site names are long, so sites are rows (horizontal bars) rather than columns. */}
+                <HorizontalBars
+                  data={d.charts.locationActivity.map((l) => ({ ...l, short: shortSiteName(l.name) }))}
+                  yKey="short"
+                  labelWidth={150}
+                  valueLabels={false}
                   series={[
                     { key: 'entries', label: 'Entries', color: SERIES.s1 },
                     { key: 'exits', label: 'Exits', color: SERIES.s2 },
@@ -328,7 +337,7 @@ export default function DashboardPage() {
               table={{
                 columns: [
                   { key: 'name', label: 'Gate' },
-                  { key: 'locationName', label: 'Location' },
+                  { key: 'locationName', label: 'Site' },
                   { key: 'entries', label: 'Entries', numeric: true },
                   { key: 'exits', label: 'Exits', numeric: true },
                   { key: 'failures', label: 'Failed verifications', numeric: true },
@@ -337,9 +346,10 @@ export default function DashboardPage() {
               }}
             >
               <HorizontalBars
-                data={d.charts.gateActivity.slice(0, 8)}
-                yKey="name"
-                labelWidth={140}
+                // Gate names repeat across sites ("Main Gate"), so with all sites in view each label carries the site code.
+                data={d.charts.gateActivity.slice(0, 8).map((g) => ({ ...g, label: location ? g.name : `${g.name} · ${siteCode(g.locationName)}` }))}
+                yKey="label"
+                labelWidth={150}
                 valueLabels={false}
                 series={[
                   { key: 'entries', label: 'Entries', color: SERIES.s1 },
@@ -414,7 +424,7 @@ export default function DashboardPage() {
                         <EventTypeBadge type={e.eventType} voided={e.voided} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <Link to={e.link} className="block truncate text-[13px] font-medium text-ink hover:text-forest-700">
+                        <Link to={appPath(e.link)} className="block truncate text-[13px] font-medium text-ink hover:text-forest-700">
                           {e.subjectName ?? '—'}
                         </Link>
                         <div className="truncate text-xs text-ink-3" title={`${e.gateName} · ${e.locationName}`}>

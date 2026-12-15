@@ -60,14 +60,14 @@ export default function ExceptionNewPage() {
   };
   return (
     <>
-      <PageHeader back={{ to: '/exceptions', label: 'Administrative exceptions' }} title="Record administrative exception" subtitle="For record discrepancies, missing exits and other administrative follow-up." />
+      <PageHeader back={{ to: '/exceptions', label: 'Exceptions' }} title="Record an exception" subtitle="For register discrepancies, missing exits and other site office follow-up." />
       <form onSubmit={submit} noValidate>
         <Card className="max-w-3xl">
           <Notice tone="warning" className="mb-5">
             Record administrative facts only. Do not record sensitive operational instructions or security procedures here.
           </Notice>
           <div className="grid gap-5 sm:grid-cols-2">
-            <Select label="Location" required value={form.locationId} onChange={upd('locationId')} options={locations.map((l) => ({ value: l.id, label: l.name }))} />
+            <Select label="Site" required value={form.locationId} onChange={upd('locationId')} options={locations.map((l) => ({ value: l.id, label: l.name }))} />
             <Select label="Category" required value={form.category} onChange={upd('category')} options={EXCEPTION_CATEGORIES.map((c) => ({ value: c, label: EXCEPTION_CATEGORY_LABEL[c] }))} />
             <Input label="Title" required containerClassName="sm:col-span-2" value={form.title} onChange={upd('title')} error={errors.title} maxLength={160} />
             <Textarea label="Description" required containerClassName="sm:col-span-2" rows={4} value={form.description} onChange={upd('description')} error={errors.description} />

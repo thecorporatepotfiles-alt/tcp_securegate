@@ -38,7 +38,7 @@ export function ActivityLines({ data, series, xKey, height = 260, xLabel }: { da
   );
 }
 
-/** Grouped columns (e.g. entries vs exits per location). */
+/** Grouped columns (e.g. entries vs exits per site). */
 export function GroupedColumns({ data, series, xKey, height = 260 }: { data: Record<string, unknown>[]; series: SeriesDef[]; xKey: string; height?: number }) {
   const ticks = niceTicks(maxOf(data, series.map((s) => s.key)));
   return (

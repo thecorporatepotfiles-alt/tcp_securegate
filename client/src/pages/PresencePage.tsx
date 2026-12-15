@@ -6,27 +6,29 @@ import { api, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDateTime, fmtRelative, fmtTime } from '../lib/format';
+import { fmtDateTime, fmtRelative, fmtTime, subjectOrgText, subjectRefText } from '../lib/format';
+import { appPath } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { REGISTER_CATEGORY_LABEL, type RegisterCategory } from '../../../shared/constants';
 import { Badge, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, SearchInput, Select, Tabs, cx, type Column } from '../components/ui';
 import { CategoryPill } from '../components/status';
 
 const TABS: { value: string; label: string; metric: string }[] = [
-  { value: 'PERSONNEL', label: 'Personnel', metric: 'personnelInside' },
+  { value: 'PERSONNEL', label: 'People', metric: 'personnelInside' },
   { value: 'VISITOR', label: 'Visitors', metric: 'visitorsInside' },
-  { value: 'CONTRACTOR', label: 'Contractors', metric: 'contractorsInside' },
+  { value: 'SERVICE', label: 'Daily help', metric: 'serviceInside' },
   { value: 'VENDOR', label: 'Vendors', metric: 'vendorsInside' },
-  { value: 'SERVICE', label: 'Service personnel', metric: 'serviceInside' },
-  { value: 'TEMPORARY', label: 'Temporary access', metric: 'temporaryInside' },
-  { value: 'DELIVERY', label: 'Delivery personnel', metric: 'deliveryPersonnelInside' },
+  { value: 'CONTRACTOR', label: 'Contractors', metric: 'contractorsInside' },
+  { value: 'TEMPORARY', label: 'Temporary passes', metric: 'temporaryInside' },
+  { value: 'DELIVERY', label: 'Couriers', metric: 'deliveryPersonnelInside' },
   { value: 'VEHICLE', label: 'Vehicles', metric: 'vehiclesInside' },
 ];
 
 const DEFAULTS = { category: 'PERSONNEL', state: 'INSIDE', q: '', gateId: '', locationId: '', sort: '', dir: '' };
 
 export default function PresencePage() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const vehicleCategories = me?.options.vehicleCategories;
   const { locationId, gates, location, locationName } = useLocationScope();
   const { values, set, page, setPage } = useListParams(DEFAULTS);
   const pageSize = 25;
@@ -59,18 +61,18 @@ export default function PresencePage() {
       sortKey: outside ? undefined : 'name',
       render: (r) => (
         <div className="min-w-0">
-          <Link to={r.link} className="font-medium text-ink hover:text-forest-700" onClick={(e) => e.stopPropagation()}>
+          <Link to={appPath(r.link)} className="font-medium text-ink hover:text-forest-700" onClick={(e) => e.stopPropagation()}>
             {r.subjectName ?? '—'}
           </Link>
-          <div className="font-mono text-xs text-ink-3">{r.subjectReference ?? ''}</div>
+          <div className="font-mono text-xs text-ink-3">{subjectRefText(r.subjectType, r.subjectReference, vehicleCategories) ?? ''}</div>
         </div>
       ),
     };
     if (outside) {
       return [
         name,
-        { key: 'org', header: 'Unit', hideBelow: 'md', render: (r) => r.subjectOrganization ?? '—' },
-        { key: 'loc', header: 'Assigned location', hideBelow: 'sm', render: (r) => r.locationName },
+        { key: 'org', header: 'Unit / team', hideBelow: 'md', render: (r) => subjectOrgText(r.subjectType, r.subjectOrganization) ?? '—' },
+        { key: 'loc', header: 'Site', hideBelow: 'sm', render: (r) => r.locationName },
         {
           key: 'last',
           header: 'Last recorded movement',
@@ -86,7 +88,7 @@ export default function PresencePage() {
     return [
       name,
       ...(values.category ? [] : [{ key: 'category', header: 'Category', render: (r: Row) => <CategoryPill category={r.category} /> } as Column<Row>]),
-      { key: 'org', header: values.category === 'VEHICLE' ? 'Make / owner' : 'Unit / organization', hideBelow: 'md', render: (r) => r.subjectOrganization ?? '—' },
+      { key: 'org', header: values.category === 'VEHICLE' ? 'Make / owner' : 'Unit / company / team', hideBelow: 'md', render: (r) => subjectOrgText(r.subjectType, r.subjectOrganization) ?? '—' },
       { key: 'where', header: 'Entered via', hideBelow: 'sm', render: (r) => <div><div>{r.gateName ?? '—'}</div><div className="text-xs text-ink-3">{r.locationName}</div></div> },
       {
         key: 'since',
@@ -114,17 +116,17 @@ export default function PresencePage() {
           ]
         : []),
     ];
-  }, [values.category, outside]);
+  }, [values.category, outside, vehicleCategories]);
 
   const activeTab = TABS.find((t) => t.value === values.category);
-  const title = outside ? 'Personnel not recorded inside' : `${activeTab?.label ?? 'Everyone'} recorded inside`;
+  const title = outside ? 'Residents, employees and site staff not recorded inside' : `${activeTab?.label ?? 'Everyone'} recorded inside`;
 
   return (
     <>
       <PageHeader
         eyebrow="Live status"
         title="Who is inside?"
-        subtitle={`${location ? location.name : 'All authorized locations'}. Refreshes automatically every 20 seconds.`}
+        subtitle={`${location ? location.name : 'All sites'}. Refreshes automatically every 20 seconds.`}
         actions={
           q.data && (
             <span className="text-[13px] text-ink-3">
@@ -190,14 +192,14 @@ export default function PresencePage() {
               loading={q.isFetching && !q.data}
               rows={q.data?.items ?? []}
               rowKey={(r) => `${r.subjectType}:${r.subjectId}`}
-              rowHref={(r) => r.link}
+              rowHref={(r) => appPath(r.link)}
               columns={columns}
               sort={{ key: values.sort, dir: (values.dir || 'desc') as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
               empty={
                 <EmptyState
                   icon={<UsersRound className="size-5" />}
-                  title={outside ? 'Everyone active is recorded inside' : `No ${(REGISTER_CATEGORY_LABEL[values.category as RegisterCategory] ?? 'records').toLowerCase()} recorded inside`}
+                  title={outside ? 'Everyone active is recorded inside' : `No ${(activeTab?.label ?? REGISTER_CATEGORY_LABEL[values.category as RegisterCategory] ?? 'records').toLowerCase()} recorded inside`}
                   description={outside ? undefined : 'Entries recorded at the gates appear here until a matching exit is recorded.'}
                 />
               }

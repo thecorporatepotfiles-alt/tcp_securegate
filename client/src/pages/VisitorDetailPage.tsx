@@ -90,7 +90,7 @@ export default function VisitorDetailPage() {
       <div className="no-print mb-5 grid gap-3">
         {perms.selfApprovalBlocked && (
           <Notice tone="info" title="You cannot decide this request">
-            You created this request, and the configured rules do not allow self-approval. Another approving officer must review it.
+            You created this request, and the configured rules do not allow self-approval. Another approver must review it.
           </Notice>
         )}
         {awaitingCheck && (
@@ -122,7 +122,7 @@ export default function VisitorDetailPage() {
                 { label: 'Destination', value: v.destination },
                 { label: 'Purpose', value: v.purpose },
                 { label: 'Host', value: `${v.hostName}${v.hostDepartment ? ` · ${v.hostDepartment}` : ''}` },
-                { label: 'Approving officer', value: v.approvingOfficerName },
+                { label: 'Approver', value: v.approvingOfficerName },
                 { label: 'Requested by', value: `${v.createdByName} · ${fmtDateTime(v.createdAt)}` },
                 { label: 'Visitor contact', value: [v.visitorPhone, v.visitorEmail].filter(Boolean).join(' · ') || '—' },
                 { label: 'Vehicle', value: v.vehicleRegistration ? <Pill className="font-mono">{v.vehicleRegistration}</Pill> : 'None' },
@@ -250,7 +250,7 @@ export default function VisitorDetailPage() {
                       : 'A pass is generated automatically once the request is approved.'
                   : perms.canViewPass
                     ? 'The pass for this visit has been cancelled and can no longer be used.'
-                    : 'Only the host, requester, approving officer or a visitor administrator can display the pass.'}
+                    : 'Only the host, the requester, the approver or the site office can display the pass.'}
               </p>
             </Card>
           )}
@@ -283,7 +283,7 @@ export default function VisitorDetailPage() {
         open={action === 'security'}
         onClose={() => setAction(null)}
         title="Record security verification step"
-        description="Records that the establishment's required verification step was completed. It does not perform any check itself."
+        description="Records that the site's required ID check was completed. It does not perform any check itself."
         label="Note"
         confirmLabel="Record and generate pass"
         loading={security.isPending}

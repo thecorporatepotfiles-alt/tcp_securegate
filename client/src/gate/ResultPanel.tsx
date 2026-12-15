@@ -213,7 +213,7 @@ export function ResultPanel({
 
       {!verified && actions.length === 0 && !blockedByIntent && result.result !== 'UNREGISTERED_VEHICLE' && (
         <div className="rounded-2xl border border-[#e66767]/30 bg-[#b02a2a]/10 p-4 text-[15px] text-white">
-          <strong>Do not admit on this verification.</strong> Follow the establishment's approved procedure. There is no bypass in this system
+          <strong>Do not admit on this verification.</strong> Follow the site's approved procedure. There is no bypass in this system
           {result.manualReviewEligible ? '; you may refer the case for an authorized manual review.' : '.'}
         </div>
       )}

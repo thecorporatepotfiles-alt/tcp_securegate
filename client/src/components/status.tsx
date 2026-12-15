@@ -9,6 +9,7 @@ import {
   RESULT_INFO,
   VEHICLE_AUTH_INFO,
   VISIT_STATUS_INFO,
+  UNIT_STATUS_INFO,
   type AlertSeverity,
   type AlertStatus,
   type CredentialStatus,
@@ -19,13 +20,32 @@ import {
   type ResultCode,
   type VehicleAuthStatus,
   type VisitStatus,
+  type UnitStatus,
+  type ApprovalMethod,
 } from '../../../shared/constants';
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Building2 } from 'lucide-react';
 import { Badge, Pill, cx } from './ui';
-import { titleCase } from '../lib/format';
+import {
+  DELIVERY_STATE_INFO,
+  approvalMethodLabel,
+  deliveryState,
+  personTypeLabel,
+  siteKindLabel,
+  titleCase,
+  unitLabel,
+  type DeliveryState,
+} from '../lib/format';
 
 export const VisitStatusBadge = ({ status }: { status: VisitStatus }) => <Badge tone={VISIT_STATUS_INFO[status]?.tone ?? 'neutral'}>{VISIT_STATUS_INFO[status]?.label ?? status}</Badge>;
-export const DeliveryStatusBadge = ({ status }: { status: DeliveryStatus }) => <Badge tone={DELIVERY_STATUS_INFO[status]?.tone ?? 'neutral'}>{DELIVERY_STATUS_INFO[status]?.label ?? status}</Badge>;
+/**
+ * Delivery status. Pass `heldAtGate` and `collectedAt` (delivery rows carry both) to show
+ * "Held at gate" and "Collected" for parcels left at the gate.
+ */
+export function DeliveryStatusBadge({ status, heldAtGate, collectedAt }: { status: DeliveryStatus; heldAtGate?: boolean | number | null; collectedAt?: string | null }) {
+  const state: DeliveryState = deliveryState({ status, heldAtGate, collectedAt });
+  const info = DELIVERY_STATE_INFO[state] ?? DELIVERY_STATUS_INFO[status];
+  return <Badge tone={info?.tone ?? 'neutral'}>{info?.label ?? titleCase(status)}</Badge>;
+}
 export const CredentialStatusBadge = ({ status }: { status: CredentialStatus }) => <Badge tone={CREDENTIAL_STATUS_INFO[status]?.tone ?? 'neutral'}>{CREDENTIAL_STATUS_INFO[status]?.label ?? status}</Badge>;
 export const AlertStatusBadge = ({ status }: { status: AlertStatus }) => <Badge tone={ALERT_STATUS_INFO[status]?.tone ?? 'neutral'}>{ALERT_STATUS_INFO[status]?.label ?? status}</Badge>;
 export const SeverityBadge = ({ severity }: { severity: AlertSeverity }) => (
@@ -66,6 +86,43 @@ export function SimulatedTag({ children = 'Simulated' }: { children?: string }) 
   return (
     <span className="inline-flex items-center rounded-md border border-dashed border-gold-500/60 bg-gold-100 px-1.5 py-0.5 text-[11px] font-semibold tracking-wide text-gold-600 uppercase">
       {children}
+    </span>
+  );
+}
+
+export const UnitStatusBadge = ({ status }: { status: UnitStatus | string }) => (
+  <Badge tone={UNIT_STATUS_INFO[status as UnitStatus]?.tone ?? 'neutral'}>{UNIT_STATUS_INFO[status as UnitStatus]?.label ?? titleCase(status)}</Badge>
+);
+
+/** Resident, Employee or Site staff. */
+export function PersonTypePill({ type }: { type?: string | null }) {
+  if (!type) return null;
+  return <Pill className="whitespace-nowrap">{personTypeLabel(type)}</Pill>;
+}
+
+/** How a visit was approved; intercom confirmations are called out because they carry a named confirmer. */
+export function ApprovalMethodBadge({ method }: { method?: ApprovalMethod | string | null }) {
+  if (!method) return null;
+  return (
+    <Badge tone={method === 'INTERCOM' ? 'warning' : 'info'} icon={false}>
+      {approvalMethodLabel(method)}
+    </Badge>
+  );
+}
+
+/** "Management office", or the site type ("Residential", "Commercial", "Mixed use"). */
+export function SiteTypePill({ kind, siteType }: { kind?: string | null; siteType?: string | null }) {
+  return <Pill className="whitespace-nowrap">{siteKindLabel(kind, siteType)}</Pill>;
+}
+
+/** A unit by code plus occupant, e.g. "A-1204 · Mehta family". Renders nothing without a code. */
+export function UnitChip({ code, occupant, className }: { code?: string | null; occupant?: string | null; className?: string }) {
+  if (!code) return null;
+  return (
+    <span className={cx('inline-flex max-w-full min-w-0 items-center gap-1.5 text-[13px] text-ink-2', className)} title={unitLabel(code, occupant)}>
+      <Building2 className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+      <span className="font-semibold whitespace-nowrap text-ink">{code}</span>
+      {occupant && <span className="truncate">· {occupant}</span>}
     </span>
   );
 }

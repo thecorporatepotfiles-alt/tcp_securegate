@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
+  Building,
   Building2,
   CarFront,
   ClipboardCheck,
@@ -14,6 +15,7 @@ import {
   Gauge,
   HardHat,
   History,
+  Home,
   KeyRound,
   ListChecks,
   LogOut,
@@ -38,6 +40,7 @@ import { useAuth } from '../../lib/auth';
 import { BROWSER_EDITION, browserEditionNote, useBrowserHost } from '../../lib/edition';
 import { useLocationScope } from '../../lib/location';
 import { fmtRelative } from '../../lib/format';
+import { appPath, paths } from '../../lib/paths';
 import type { Permission } from '../../../../shared/constants';
 import { Wordmark } from '../Logo';
 import { Avatar, cx, trapTabKey } from '../ui';
@@ -49,58 +52,81 @@ interface NavItem {
   perms: Permission[];
 }
 
+/** Navigation for site staff, guards, the management office and auditors, grouped for sites. */
 const NAV: { section: string; items: NavItem[] }[] = [
   {
     section: 'Overview',
     items: [
       { to: '/dashboard', label: 'Dashboard', icon: Gauge, perms: ['dashboard.view'] },
-      { to: '/presence', label: 'Who Is Inside?', icon: UsersRound, perms: ['presence.view'] },
-      { to: '/register', label: 'Gate Register', icon: ClipboardList, perms: ['events.view'] },
-      { to: '/waiting-list', label: 'Waiting List', icon: Timer, perms: ['visitors.view', 'visitors.view_all'] },
+      { to: '/presence', label: 'Who is inside', icon: UsersRound, perms: ['presence.view'] },
+      { to: '/register', label: 'Gate register', icon: ClipboardList, perms: ['events.view'] },
+      { to: '/waiting-list', label: 'Waiting list', icon: Timer, perms: ['visitors.view', 'visitors.view_all'] },
+    ],
+  },
+  {
+    section: 'Residents & units',
+    items: [
+      { to: paths.units, label: 'Units', icon: Building, perms: ['units.view'] },
+      { to: paths.people, label: 'People', icon: Users, perms: ['personnel.view'] },
+      { to: '/credentials', label: 'Access cards', icon: CreditCard, perms: ['credentials.view'] },
     ],
   },
   {
     section: 'Visitors',
     items: [
-      { to: '/visitors', label: 'Visitors', icon: UserCheck, perms: ['visitors.view', 'visitors.view_all'] },
-      { to: '/approvals', label: 'My Approvals', icon: ClipboardCheck, perms: ['visitors.approve'] },
+      { to: paths.visitors, label: 'Visitors', icon: UserCheck, perms: ['visitors.view', 'visitors.view_all'] },
+      { to: '/approvals', label: 'Visitor approvals', icon: ClipboardCheck, perms: ['visitors.approve'] },
     ],
   },
   {
-    section: 'People & access',
+    section: 'Staff & access',
     items: [
-      { to: '/personnel', label: 'Personnel', icon: Users, perms: ['personnel.view'] },
-      { to: '/credentials', label: 'Credentials', icon: CreditCard, perms: ['credentials.view'] },
-      { to: '/contractors', label: 'Contractors & Vendors', icon: HardHat, perms: ['contractors.view'] },
-      { to: '/temporary-access', label: 'Temporary Access', icon: KeyRound, perms: ['temp_access.view'] },
+      { to: paths.staff, label: 'Staff & vendors', icon: HardHat, perms: ['contractors.view'] },
+      { to: paths.tempPasses, label: 'Temporary passes', icon: KeyRound, perms: ['temp_access.view'] },
     ],
   },
   {
     section: 'Vehicles & deliveries',
     items: [
-      { to: '/vehicles', label: 'Vehicles', icon: CarFront, perms: ['vehicles.view'] },
-      { to: '/deliveries', label: 'Deliveries', icon: Package, perms: ['deliveries.view', 'deliveries.manage', 'deliveries.acknowledge'] },
+      { to: paths.vehicles, label: 'Vehicles', icon: CarFront, perms: ['vehicles.view'] },
+      { to: paths.deliveries, label: 'Deliveries', icon: Package, perms: ['deliveries.view', 'deliveries.manage', 'deliveries.acknowledge'] },
     ],
   },
   {
     section: 'Oversight',
     items: [
       { to: '/alerts', label: 'Alerts', icon: ShieldAlert, perms: ['alerts.view'] },
-      { to: '/manual-reviews', label: 'Manual Reviews', icon: ListChecks, perms: ['gate.manual_review'] },
-      { to: '/exceptions', label: 'Admin Exceptions', icon: FileWarning, perms: ['exceptions.view'] },
-      { to: '/handover', label: 'Shift Handover', icon: Repeat2, perms: ['handover.manage', 'exceptions.view'] },
+      { to: '/manual-reviews', label: 'Manual reviews', icon: ListChecks, perms: ['gate.manual_review'] },
+      { to: '/exceptions', label: 'Exceptions', icon: FileWarning, perms: ['exceptions.view'] },
+      { to: '/handover', label: 'Shift handover', icon: Repeat2, perms: ['handover.manage', 'exceptions.view'] },
       { to: '/reports', label: 'Reports', icon: FileBarChart2, perms: ['reports.view'] },
-      { to: '/audit', label: 'Audit Trail', icon: History, perms: ['audit.view'] },
+      { to: '/audit', label: 'Audit trail', icon: History, perms: ['audit.view'] },
     ],
   },
   {
     section: 'Administration',
     items: [
       { to: '/admin/users', label: 'Users', icon: UserCog, perms: ['users.manage'] },
-      { to: '/admin/roles', label: 'Roles & Permissions', icon: ShieldCheck, perms: ['roles.manage'] },
-      { to: '/admin/locations', label: 'Locations & Gates', icon: MapIcon, perms: ['locations.manage'] },
-      { to: '/admin/settings', label: 'Workflow Settings', icon: SlidersHorizontal, perms: ['settings.manage'] },
-      { to: '/admin/system', label: 'System & Demo', icon: Settings, perms: ['settings.manage', 'demo.reset'] },
+      { to: '/admin/roles', label: 'Roles & permissions', icon: ShieldCheck, perms: ['roles.manage'] },
+      { to: '/admin/locations', label: 'Sites & gates', icon: MapIcon, perms: ['locations.manage'] },
+      { to: '/admin/settings', label: 'Workflow settings', icon: SlidersHorizontal, perms: ['settings.manage'] },
+      { to: '/admin/system', label: 'System & demo', icon: Settings, perms: ['settings.manage', 'demo.reset'] },
+    ],
+  },
+];
+
+/**
+ * Navigation for host accounts (residents and employees). Hosts see only their own unit, so
+ * there are no site-wide screens here; an empty perms list means every host sees the item.
+ */
+const HOST_NAV: { section: string; items: NavItem[] }[] = [
+  {
+    section: 'My unit',
+    items: [
+      { to: paths.home, label: 'My home', icon: Home, perms: [] },
+      { to: paths.visitors, label: 'My visitors', icon: UserCheck, perms: ['visitors.view', 'visitors.view_all'] },
+      { to: paths.deliveries, label: 'My deliveries', icon: Package, perms: ['deliveries.view', 'deliveries.manage', 'deliveries.acknowledge'] },
+      { to: '/notifications', label: 'Notifications', icon: Bell, perms: [] },
     ],
   },
 ];
@@ -132,7 +158,8 @@ export function DemoBanner() {
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: (to: string) => void }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const nav = me?.user.role === 'HOST' ? HOST_NAV : NAV;
   return (
     <nav className="flex h-full flex-col overflow-y-auto px-3 pb-6" aria-label="Main">
       {can('gate.operate') && (
@@ -145,8 +172,8 @@ function Sidebar({ onNavigate }: { onNavigate?: (to: string) => void }) {
           Open gate interface
         </Link>
       )}
-      {NAV.map((group) => {
-        const items = group.items.filter((i) => can(...i.perms));
+      {nav.map((group) => {
+        const items = group.items.filter((i) => i.perms.length === 0 || can(...i.perms));
         if (!items.length) return null;
         return (
           <div key={group.section} className="mb-5">
@@ -177,26 +204,36 @@ function Sidebar({ onNavigate }: { onNavigate?: (to: string) => void }) {
   );
 }
 
-function LocationSwitcher() {
+/** Header scope control: the site switcher for staff; for a host account, its own unit and site. */
+function SiteSwitcher() {
+  const { me } = useAuth();
   const { locations, locationId, setLocationId, allowAll } = useLocationScope();
   if (locations.length === 0) return null;
-  if (locations.length === 1)
+  const unitCode = me?.user.role === 'HOST' ? me.user.unitCode : null;
+  if (unitCode || locations.length === 1)
     return (
-      <div className="hidden items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-[13px] text-ink-2 sm:flex">
-        <Building2 className="size-4 text-ink-3" aria-hidden />
-        {locations[0].name}
+      <div className={cx('min-w-0 items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-[13px] text-ink-2', unitCode ? 'flex' : 'hidden sm:flex')}>
+        <Building2 className="size-4 shrink-0 text-ink-3" aria-hidden />
+        {unitCode ? (
+          <span className="min-w-0 truncate">
+            <span className="font-semibold whitespace-nowrap text-ink">{unitCode}</span>
+            <span className="hidden sm:inline"> · {locations[0].name}</span>
+          </span>
+        ) : (
+          <span className="truncate">{locations[0].name}</span>
+        )}
       </div>
     );
   return (
     <label className="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-white py-1 pr-1 pl-2.5 text-[13px] text-ink-2 sm:pl-3">
       <Building2 className="hidden size-4 shrink-0 text-ink-3 sm:block" aria-hidden />
-      <span className="sr-only">Location</span>
+      <span className="sr-only">Site</span>
       <select
         value={locationId ?? ''}
         onChange={(e) => setLocationId(e.target.value ? Number(e.target.value) : null)}
         className="w-full max-w-[150px] min-w-0 cursor-pointer truncate bg-transparent py-1 pr-1 font-medium text-ink focus:outline-none sm:max-w-[220px]"
       >
-        {allowAll && <option value="">All authorized locations</option>}
+        {allowAll && <option value="">All sites</option>}
         {locations.map((l) => (
           <option key={l.id} value={l.id}>
             {l.name}
@@ -280,7 +317,7 @@ function NotificationBell() {
                     close();
                     if (!n.readAt) await api.post(`/notifications/${n.id}/read`).catch(() => undefined);
                     q.refetch();
-                    if (n.link) navigate(n.link);
+                    if (n.link) navigate(appPath(n.link));
                   }}
                 >
                   <div className="flex items-start gap-2">
@@ -440,7 +477,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
               <DoorOpen className="size-5 text-forest-700" aria-hidden />
             </div>
             <div className="min-w-0 flex-1 sm:flex-none">
-              <LocationSwitcher />
+              <SiteSwitcher />
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <NotificationBell />

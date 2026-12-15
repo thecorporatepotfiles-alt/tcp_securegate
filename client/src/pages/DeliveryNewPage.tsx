@@ -104,7 +104,7 @@ export default function DeliveryNewPage() {
             <Textarea label="Notes" rows={2} value={form.notes} onChange={upd('notes')} />
           </div>
           <Notice tone="info" className="mt-5">
-            Authorization to proceed is not proof of inspection or acceptance. Any package handling and inspection follow the establishment's approved procedures.
+            Authorization to proceed is not proof of inspection or acceptance. Any package handling and inspection follow the site's approved procedures.
           </Notice>
           <div className="mt-6 flex justify-end gap-2 border-t border-line pt-4">
             <Button onClick={goBack}>Cancel</Button>

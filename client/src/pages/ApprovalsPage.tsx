@@ -73,7 +73,7 @@ export default function ApprovalsPage() {
                     </div>
                   </div>
                   {r.createdById === me.user.id ? (
-                    <p className="max-w-[260px] shrink-0 text-xs text-ink-3">You created this request; another approving officer must decide it.</p>
+                    <p className="max-w-[260px] shrink-0 text-xs text-ink-3">You created this request; another approver must decide it.</p>
                   ) : (
                     // Same order as every other decision surface: the positive action first.
                     <div className="flex shrink-0 gap-2">

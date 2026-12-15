@@ -6,7 +6,7 @@ import type { Row } from '../../lib/types';
 import { Field, cx } from '../ui';
 
 /**
- * Debounced search-and-pick for personnel / contractor lookups.
+ * Debounced search-and-pick for people / staff & vendor lookups.
  * `endpoint` returns rows with at least { id, name } plus a reference field.
  */
 export function LookupPicker({
@@ -88,7 +88,7 @@ export function LookupPicker({
         {open && debounced.length >= 2 && (
           <ul className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-[var(--shadow-pop)]" role="listbox">
             {q.isLoading && <li className="px-3 py-2 text-sm text-ink-3">Searching…</li>}
-            {q.data?.length === 0 && <li className="px-3 py-2 text-sm text-ink-3">No matches in your authorized locations.</li>}
+            {q.data?.length === 0 && <li className="px-3 py-2 text-sm text-ink-3">No matches at your sites.</li>}
             {q.data?.map((row) => {
               const r = render(row);
               return (

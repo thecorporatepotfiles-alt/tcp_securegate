@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { CarFront, Pencil } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fmtDate, fmtDateTime, titleCase } from '../lib/format';
+import { fmtDate, fmtDateTime, ownerTypeLabel, titleCase } from '../lib/format';
+import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { ButtonLink, Card, CardHeader, ErrorState, KeyValue, Notice, PageHeader, Pill, Spinner } from '../components/ui';
 import { DeliveryStatusBadge, PresenceBadge, VehicleAuthBadge, VisitStatusBadge } from '../components/status';
@@ -17,7 +18,7 @@ export default function VehicleDetailPage() {
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const v = q.data;
   const catLabel = me?.options.vehicleCategories.find((c) => c.code === v.category)?.label ?? titleCase(v.category);
-  const ownerLink = v.personnelId ? `/personnel/${v.personnelId}` : v.contractorId ? `/contractors/people/${v.contractorId}` : null;
+  const ownerLink = v.personnelId ? paths.person(v.personnelId) : v.contractorId ? paths.staffMember(v.contractorId) : null;
 
   return (
     <>
@@ -49,7 +50,7 @@ export default function VehicleDetailPage() {
               { label: 'Category', value: catLabel },
               { label: 'Make / model', value: v.makeModel },
               { label: 'Colour', value: v.colour },
-              { label: 'Owner type', value: titleCase(v.ownerType) },
+              { label: 'Owner type', value: ownerTypeLabel(v.ownerType) },
               { label: 'Owner / association', value: ownerLink ? <Link to={ownerLink} className="text-forest-700 hover:underline">{v.ownerDisplay}</Link> : v.ownerDisplay },
               { label: 'Registered at', value: v.locationName },
               { label: 'Also authorized at', value: v.authorizedLocations.length ? <span className="flex flex-wrap gap-1">{(v.authorizedLocations as Row[]).map((l) => <Pill key={l.id}>{l.name}</Pill>)}</span> : 'Registered location only' },

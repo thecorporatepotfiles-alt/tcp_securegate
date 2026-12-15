@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cx } from '../ui';
+import { paths, recordPath } from '../../lib/paths';
 
 /** Link that does not trigger the surrounding table-row navigation. */
 export function InlineLink({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
@@ -12,8 +13,8 @@ export function InlineLink({ to, children, className }: { to: string; children: 
 }
 
 export function holderLink(holderType: string, personnelId?: number | null, contractorId?: number | null): string | null {
-  if (holderType === 'PERSONNEL' && personnelId) return `/personnel/${personnelId}`;
-  if (holderType === 'CONTRACTOR' && contractorId) return `/contractors/people/${contractorId}`;
+  if (holderType === 'PERSONNEL' && personnelId) return paths.person(personnelId);
+  if (holderType === 'CONTRACTOR' && contractorId) return paths.staffMember(contractorId);
   return null;
 }
 
@@ -38,26 +39,5 @@ export function SectionNote({ children }: { children: ReactNode }) {
 
 /** Client-side route for a related record referenced by an alert or exception. */
 export function relatedLink(type?: string | null, id?: number | null): string | null {
-  if (!type || !id) return null;
-  switch (type.toUpperCase()) {
-    case 'PERSONNEL':
-      return `/personnel/${id}`;
-    case 'VISITOR':
-    case 'VISIT':
-      return `/visitors/${id}`;
-    case 'CONTRACTOR':
-      return `/contractors/people/${id}`;
-    case 'TEMPORARY':
-      return `/temporary-access/${id}`;
-    case 'DELIVERY':
-      return `/deliveries/${id}`;
-    case 'VEHICLE':
-      return `/vehicles/${id}`;
-    case 'ADMIN_EXCEPTION':
-      return `/exceptions/${id}`;
-    case 'EVENT':
-      return `/events/${id}`;
-    default:
-      return null;
-  }
+  return recordPath(type, id);
 }

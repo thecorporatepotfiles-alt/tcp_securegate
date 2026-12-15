@@ -6,25 +6,30 @@ import { api, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDate, fmtDateTime, fmtTime } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtTime, subjectOrgText, subjectRefText } from '../lib/format';
 import type { Row } from '../lib/types';
 import { REGISTER_CATEGORIES, REGISTER_CATEGORY_LABEL, VERIFICATION_METHOD_LABEL, type VerificationMethod } from '../../../shared/constants';
 import { methodLabel } from '../components/oversight/reportCells';
+import { UnitFilters } from '../components/UnitPicker';
+import { appPath, paths } from '../lib/paths';
 import { Button, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, SearchInput, Select } from '../components/ui';
 import { CategoryPill, EventTypeBadge } from '../components/status';
 import { DateRangeFilter } from '../components/oversight/DateRangeFilter';
 import { MissingEventModal } from '../components/oversight/MissingEventModal';
 import { OutcomeBadge } from '../components/oversight/OutcomeBadge';
 
-const DEFAULTS = { q: '', category: '', eventType: '', gateId: '', outcome: '', from: '', to: '', sort: 'recordedAt', dir: 'desc', locationId: '' };
+const DEFAULTS = { q: '', category: '', eventType: '', gateId: '', outcome: '', from: '', to: '', block: '', unitId: '', unitCode: '', sort: 'recordedAt', dir: 'desc', locationId: '' };
 
 export default function RegisterPage() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const { locationId, gates, location, locationName } = useLocationScope();
   const { values, set, page, setPage } = useListParams(DEFAULTS);
   const [correcting, setCorrecting] = useState(false);
   const pageSize = 30;
-  const params = { ...values, locationId: values.locationId || locationId, page, pageSize };
+  // unitCode only labels the unit chip; the server filters by unitId and block.
+  const { unitCode, ...filters } = values;
+  const params = { ...filters, locationId: values.locationId || locationId, page, pageSize };
+  const siteId = Number(params.locationId) || null;
   const q = useQuery({ queryKey: ['events', 'register', params], queryFn: () => api.get<Page<Row>>('/events', params), refetchInterval: 30_000 });
 
   return (
@@ -32,7 +37,7 @@ export default function RegisterPage() {
       <PageHeader
         eyebrow="Unified register"
         title="Gate register"
-        subtitle="Every recorded entry and exit — personnel, visitors, contractors, vendors, delivery personnel, vehicles and temporary access — from one shared event service."
+        subtitle="Every recorded entry and exit — residents, employees, site staff, visitors, daily help, vendors, couriers, vehicles and temporary passes — from one shared event service."
         actions={
           can('events.correct') && (
             <Button icon={<FilePlus2 className="size-4" />} onClick={() => setCorrecting(true)}>
@@ -46,6 +51,7 @@ export default function RegisterPage() {
       </FilterBar>
       <FilterBar>
         <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search name, reference, registration…" />
+        {can('units.view') && <UnitFilters locationId={siteId} block={values.block} unitId={values.unitId} unitCode={unitCode} onChange={set} />}
         <Select aria-label="Category" className="w-auto" value={values.category} onChange={(e) => set({ category: e.target.value })}>
           <option value="">All categories</option>
           {REGISTER_CATEGORIES.map((c) => (
@@ -89,7 +95,7 @@ export default function RegisterPage() {
       </FilterBar>
       <Card padded={false}>
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold">Movement events</h2>
+          <h2 className="text-sm font-semibold">Entries and exits</h2>
           {q.data && <span className="text-[13px] text-ink-3">{q.data.total.toLocaleString('en-IN')} events</span>}
         </div>
         {q.isError ? (
@@ -101,10 +107,10 @@ export default function RegisterPage() {
               loading={q.isFetching && !q.data}
               rows={q.data?.items ?? []}
               rowKey={(r) => r.id}
-              rowHref={(r) => `/events/${r.id}`}
+              rowHref={(r) => paths.event(r.id)}
               sort={{ key: values.sort, dir: values.dir as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
-              empty={<EmptyState icon={<ClipboardList className="size-5" />} title="No movement events match" description="Widen the date range or clear filters to see more of the register." />}
+              empty={<EmptyState icon={<ClipboardList className="size-5" />} title="No entries or exits match" description="Widen the date range or clear filters to see more of the register." />}
               columns={[
                 {
                   key: 'recordedAt',
@@ -124,10 +130,10 @@ export default function RegisterPage() {
                   header: 'Name / registration',
                   render: (r) => (
                     <div className="min-w-0">
-                      <Link to={r.link} onClick={(e) => e.stopPropagation()} className="font-medium text-ink hover:text-forest-700">
+                      <Link to={appPath(r.link)} onClick={(e) => e.stopPropagation()} className="font-medium text-ink hover:text-forest-700">
                         {r.subjectName ?? '—'}
                       </Link>
-                      <div className="truncate text-xs text-ink-3">{[r.subjectReference, r.subjectOrganization].filter(Boolean).join(' · ')}</div>
+                      <div className="truncate text-xs text-ink-3">{[subjectRefText(r.subjectType, r.subjectReference, me?.options.vehicleCategories), subjectOrgText(r.subjectType, r.subjectOrganization)].filter(Boolean).join(' · ')}</div>
                     </div>
                   ),
                 },

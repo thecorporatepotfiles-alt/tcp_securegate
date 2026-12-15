@@ -20,7 +20,7 @@ export default function TempAccessDetailPage() {
   const pass = useQuery({ queryKey: ['temporary-access', 'pass', id], queryFn: () => api.get<Row>(`/temporary-access/${id}/pass`), enabled: canManage });
   const [revokeOpen, setRevokeOpen] = useState(false);
   const revoke = useAction((reason: string) => api.post(`/temporary-access/${id}/revoke`, { reason }), {
-    success: 'Temporary access revoked',
+    success: 'Temporary pass revoked',
     invalidate: [key, ['temporary-access', 'list'], ['temporary-access', 'pass', id]],
     onSuccess: () => setRevokeOpen(false),
   });
@@ -28,14 +28,14 @@ export default function TempAccessDetailPage() {
   if (q.isLoading) return <Spinner />;
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data;
-  const holderLink = t.holderType === 'PERSONNEL' ? `/personnel/${t.personnelId}` : t.holderType === 'CONTRACTOR' ? `/contractors/people/${t.contractorId}` : null;
+  const holderLink = t.holderType === 'PERSONNEL' ? `/people/${t.personnelId}` : t.holderType === 'CONTRACTOR' ? `/staff/${t.contractorId}` : null;
 
   return (
     <>
       <PassPrintStyle />
       <PageHeader
-        back={{ to: '/temporary-access', label: 'Temporary access' }}
-        eyebrow={`Temporary access · ${t.reference}`}
+        back={{ to: '/temporary-passes', label: 'Temporary passes' }}
+        eyebrow={`Temporary pass · ${t.reference}`}
         title={
           <span className="flex flex-wrap items-center gap-3">
             <Avatar name={t.holderName} size={44} tone="gold" />
@@ -67,15 +67,15 @@ export default function TempAccessDetailPage() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="no-print grid content-start gap-5">
           <Card>
-            <CardHeader title="Access details" />
+            <CardHeader title="Pass details" />
             <KeyValue
               items={[
                 { label: 'Holder', value: holderLink ? <Link to={holderLink} className="font-medium text-forest-700 hover:underline">{t.holderName}</Link> : t.holderName },
                 { label: 'Holder type', value: <Pill>{HOLDER_LABEL[t.holderType]}</Pill> },
                 { label: 'Organization', value: t.holderOrganization ?? '—' },
                 { label: 'Phone', value: t.holderPhone ?? '—' },
-                { label: 'Location', value: t.locationName },
-                { label: 'Sponsoring department', value: t.sponsoringDepartment ?? '—' },
+                { label: 'Site', value: t.locationName },
+                { label: 'Requested by', value: t.sponsoringDepartment ?? '—' },
                 { label: 'Valid from', value: fmtDateTime(t.validFrom) },
                 { label: 'Valid until', value: fmtDateTime(t.validUntil) },
                 { label: 'Reason', value: t.reason },
@@ -85,14 +85,14 @@ export default function TempAccessDetailPage() {
           </Card>
           <Card padded={false}>
             <div className="p-5 pb-0">
-              <CardHeader title="Movements on this access" subtitle="Entries and exits recorded using this temporary access" />
+              <CardHeader title="Movements on this pass" subtitle="Entries and exits recorded using this temporary pass" />
             </div>
             <DataTable<Row>
               dense
               rows={t.events as Row[]}
               rowKey={(e) => e.id}
               rowHref={(e) => `/events/${e.id}`}
-              empty={<EmptyState title="No movement recorded with this access" />}
+              empty={<EmptyState title="No movement recorded with this pass" />}
               columns={[
                 { key: 'recordedAt', header: 'Recorded', render: (e) => fmtDateTime(e.recordedAt) },
                 { key: 'type', header: 'Event', render: (e) => <EventTypeBadge type={e.eventType} /> },
@@ -110,7 +110,7 @@ export default function TempAccessDetailPage() {
               </Card>
             ) : pass.data ? (
               <PassCard
-                kind="Temporary access pass"
+                kind="Temporary pass"
                 title={pass.data.holderName}
                 reference={pass.data.reference}
                 qrSvg={pass.data.qrSvg}
@@ -120,7 +120,7 @@ export default function TempAccessDetailPage() {
                 validUntil={pass.data.validUntil}
                 lines={[
                   { label: 'Organization', value: pass.data.holderOrganization ?? '—' },
-                  { label: 'Location', value: pass.data.locationName },
+                  { label: 'Site', value: pass.data.locationName },
                 ]}
               />
             ) : (
@@ -129,7 +129,7 @@ export default function TempAccessDetailPage() {
           ) : (
             <Card className="no-print">
               <CardHeader title="Pass" />
-              <p className="text-sm text-ink-2">Only users who manage temporary access can display the pass.</p>
+              <p className="text-sm text-ink-2">Only users who manage temporary passes can display the pass.</p>
             </Card>
           )}
         </div>
@@ -137,9 +137,9 @@ export default function TempAccessDetailPage() {
       <ReasonModal
         open={revokeOpen}
         onClose={() => setRevokeOpen(false)}
-        title="Revoke temporary access"
+        title="Revoke temporary pass"
         description={`${t.holderName} · ${t.reference}`}
-        confirmLabel="Revoke access"
+        confirmLabel="Revoke pass"
         variant="danger"
         loading={revoke.isPending}
         warning="The pass will be rejected at the gate immediately. A person already inside can still be recorded leaving."

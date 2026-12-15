@@ -56,14 +56,14 @@ export default function SystemPage() {
           <KeyValue
             items={[
               { label: 'Application mode', value: config?.mode === 'demo' ? <Badge tone="warning">Demonstration</Badge> : <Badge tone="info">Production configuration</Badge> },
-              { label: 'Establishment time zone', value: config?.timezone },
+              { label: 'Site time zone', value: config?.timezone },
               { label: 'Session idle timeout', value: config ? `${config.sessionIdleMinutes} minutes` : '—' },
               { label: 'Data', value: config?.demo ? 'Synthetic demonstration records only' : 'Configured database' },
             ]}
           />
           <Notice tone="info" className="mt-5">
             This prototype is not security-certified or approved for operational use. Hosting, networking, retention, backups and integrations require approval by the
-            establishment.
+            site operator.
           </Notice>
         </Card>
 

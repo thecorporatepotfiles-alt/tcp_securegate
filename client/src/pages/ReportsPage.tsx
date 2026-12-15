@@ -34,7 +34,7 @@ export default function ReportsPage() {
     <>
       <PageHeader
         title="Reports"
-        subtitle={['Filterable, sortable reports calculated from the same records as the dashboard.', outputs, 'Results respect your role and location permissions.'].filter(Boolean).join(' ')}
+        subtitle={['Filterable, sortable reports calculated from the same records as the dashboard.', outputs, 'Results respect your role and the sites you can access.'].filter(Boolean).join(' ')}
       />
       <div className="space-y-8">
         {groups.map(({ group, items }) => {

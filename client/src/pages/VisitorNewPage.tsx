@@ -94,7 +94,7 @@ export default function VisitorNewPage() {
     if (mode === 'new' && !form.fullName.trim()) errs.fullName = 'Visitor name is required';
     if (form.phone && !/^[+0-9 ()-]{6,20}$/.test(form.phone)) errs.phone = 'Digits, spaces, +, - and brackets only';
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errs.email = 'Invalid email address';
-    if (!form.approvingOfficerId) errs.approvingOfficerId = 'Select the approving officer';
+    if (!form.approvingOfficerId) errs.approvingOfficerId = 'Select who approves this visit';
     if (!form.purpose.trim()) errs.purpose = 'Required';
     if (!form.destination.trim()) errs.destination = 'Required';
     if (!form.visitDate || form.visitDate < today) errs.visitDate = 'Visit date cannot be in the past';
@@ -133,7 +133,7 @@ export default function VisitorNewPage() {
       <PageHeader
         back={{ to: '/visitors', label: 'Visitors' }}
         title="New visitor request"
-        subtitle="The request goes to the approving officer. A digital pass is generated only after authorization (and the security verification step, where required)."
+        subtitle="The request goes to the approver. A digital pass is generated only after approval (and the ID check, where required)."
       />
       <form onSubmit={submit} noValidate className="grid max-w-4xl gap-5">
         {serverError && <Notice tone="danger" title="Request not submitted">{serverError}</Notice>}
@@ -205,17 +205,17 @@ export default function VisitorNewPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Host and authorization" subtitle="You cannot approve a request you create; choose another approving officer." />
+          <CardHeader title="Host and authorization" subtitle="You cannot approve a request you create; choose another approver." />
           <div className="grid gap-4 sm:grid-cols-2">
             <Select label="Host" required value={form.hostUserId} onChange={upd('hostUserId')} options={hostOptions} />
             <Input label="Host department" value={form.hostDepartment} onChange={upd('hostDepartment')} />
             <Select
-              label="Approving officer"
+              label="Approver"
               required
               value={form.approvingOfficerId}
               onChange={upd('approvingOfficerId')}
               error={errors.approvingOfficerId}
-              placeholder={approvers.isLoading ? 'Loading…' : approverOptions.length ? 'Select approving officer' : 'No eligible officer at this location'}
+              placeholder={approvers.isLoading ? 'Loading…' : approverOptions.length ? 'Select the approver' : 'No eligible approver at this site'}
               options={approverOptions.map((a) => ({ value: String(a.id), label: `${a.name}${a.designation ? ` · ${a.designation}` : ''}` }))}
             />
             <div className="flex items-end pb-2">

@@ -69,7 +69,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Workflow settings"
-        subtitle={`${serverCopy('Configurable rules enforced by the server.', "Configurable rules applied by SecureGate's server code running in this page.")} Defaults are safe demonstration values, not operational policy — the establishment must approve final settings.`}
+        subtitle={`${serverCopy('Configurable rules enforced by the server.', "Configurable rules applied by SecureGate's server code running in this page.")} Defaults are safe demonstration values, not operational policy — the site operator must approve final settings.`}
       />
       <Tabs value={section} onChange={setSection} tabs={SECTIONS.map((s) => ({ value: s.id, label: s.label }))} />
       {q.isLoading ? (

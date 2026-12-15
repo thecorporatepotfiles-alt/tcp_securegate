@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
 import { fmtDate, fmtDateTime, fmtRelative, fmtTime, todayLocal } from '../lib/format';
+import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import type { Tone } from '../../../shared/constants';
 import { Avatar, Button, Card, ErrorState, FilterBar, Input, PageHeader, Spinner, cx } from '../components/ui';
@@ -12,8 +13,8 @@ import { VisitStatusBadge } from '../components/status';
 
 const SECTIONS: { key: string; title: string; hint: string; tone: Tone }[] = [
   { key: 'overdue', title: 'Overdue', hint: 'Inside beyond expected departure', tone: 'danger' },
-  { key: 'awaitingHostAcknowledgement', title: 'Awaiting host acknowledgement', hint: 'Host notified in-app; not yet acknowledged', tone: 'warning' },
-  { key: 'awaitingAuthorization', title: 'Awaiting authorization', hint: 'Needs an approving officer decision', tone: 'warning' },
+  { key: 'awaitingHostAcknowledgement', title: 'Waiting for the unit', hint: 'Host notified in-app; no answer yet', tone: 'warning' },
+  { key: 'awaitingAuthorization', title: 'Awaiting approval', hint: 'Needs a decision by the unit or the site office', tone: 'warning' },
   { key: 'arrived', title: 'Arrived', hint: 'Reported at the gate; host not yet notified', tone: 'warning' },
   { key: 'approvedNotInside', title: 'Approved, not yet inside', hint: 'Pass issued; entry not recorded', tone: 'info' },
   { key: 'expected', title: 'Expected', hint: 'Pre-registered for this date', tone: 'neutral' },
@@ -34,7 +35,7 @@ function VisitRow({ r, section }: { r: Row; section: string }) {
           : `${fmtDate(r.visitDate)} · ${fmtTime(r.expectedArrival)}–${fmtTime(r.expectedDeparture)}`;
   return (
     <li>
-      <Link to={`/visitors/${r.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-forest-50/60">
+      <Link to={paths.visit(r.id)} className="flex items-center gap-3 px-4 py-3 hover:bg-forest-50/60">
         <Avatar name={r.visitorName} size={32} tone="gold" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -42,7 +43,7 @@ function VisitRow({ r, section }: { r: Row; section: string }) {
             <VisitStatusBadge status={r.status} />
           </div>
           <div className="truncate text-xs text-ink-3">
-            {when} · Host {r.hostName} · {r.locationName}
+            {when} · {r.hostUnitCode ? `${r.hostUnitCode} · ` : ''}Host {r.hostName} · {r.locationName}
           </div>
         </div>
         <span className="hidden font-mono text-[11px] text-ink-3 sm:block">{r.reference}</span>

@@ -6,6 +6,7 @@ import { fmtDateTime } from '../lib/format';
 import type { Row } from '../lib/types';
 import { useAction } from '../components/toast';
 import { Button, Card, EmptyState, ErrorState, Notice, PageHeader, Spinner, cx } from '../components/ui';
+import { appPath } from '../lib/paths';
 
 export default function NotificationsPage() {
   const q = useQuery({ queryKey: ['notifications', 'page'], queryFn: () => api.get<{ items: Row[]; unread: number }>('/notifications', { limit: 100 }), refetchInterval: 30_000 });
@@ -34,7 +35,7 @@ export default function NotificationsPage() {
               <li key={n.id} className={cx('flex items-start gap-3 px-5 py-4', !n.readAt && 'bg-gold-100/30')}>
                 <span className={cx('mt-1.5 size-2 shrink-0 rounded-full', n.readAt ? 'bg-line-strong' : 'bg-gold-500')} aria-label={n.readAt ? 'Read' : 'Unread'} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-ink">{n.link ? <Link to={n.link} onClick={() => !n.readAt && readOne.mutate(n.id)} className="hover:text-forest-700">{n.title}</Link> : n.title}</div>
+                  <div className="text-sm font-medium text-ink">{n.link ? <Link to={appPath(n.link)} onClick={() => !n.readAt && readOne.mutate(n.id)} className="hover:text-forest-700">{n.title}</Link> : n.title}</div>
                   <div className="text-[13px] text-ink-2">{n.body}</div>
                   <div className="mt-1 text-xs text-ink-3">
                     Created {fmtDateTime(n.createdAt)} · {n.readAt ? `Opened ${fmtDateTime(n.readAt)}` : 'Not yet opened'}

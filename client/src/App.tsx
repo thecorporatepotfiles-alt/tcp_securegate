@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ShieldOff } from 'lucide-react';
 import { useAuth } from './lib/auth';
 import { LocationProvider } from './lib/location';
 import { AppShell } from './components/layout/AppShell';
 import { ButtonLink, EmptyState, Spinner } from './components/ui';
-import type { Permission } from '../../shared/constants';
+import { appPath } from './lib/paths';
+import type { Permission, RoleCode } from '../../shared/constants';
 import LoginPage from './pages/LoginPage';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
@@ -17,6 +18,10 @@ const VisitorsPage = lazy(() => import('./pages/VisitorsPage'));
 const VisitorNewPage = lazy(() => import('./pages/VisitorNewPage'));
 const VisitorDetailPage = lazy(() => import('./pages/VisitorDetailPage'));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
+const MyHomePage = lazy(() => import('./pages/MyHomePage'));
+const UnitsPage = lazy(() => import('./pages/UnitsPage'));
+const UnitDetailPage = lazy(() => import('./pages/UnitDetailPage'));
+const UnitFormPage = lazy(() => import('./pages/UnitFormPage'));
 const PersonnelPage = lazy(() => import('./pages/PersonnelPage'));
 const PersonnelFormPage = lazy(() => import('./pages/PersonnelFormPage'));
 const PersonnelDetailPage = lazy(() => import('./pages/PersonnelDetailPage'));
@@ -72,7 +77,9 @@ function Guard({ perms, children }: { perms: Permission[]; children: ReactNode }
   return can(...perms) ? <>{children}</> : <NotAuthorized />;
 }
 
-export function homeFor(perms: (p: Permission) => boolean): string {
+/** Landing page after sign-in: hosts (residents and employees) land on My home; staff on their main screen. */
+export function homeFor(perms: (p: Permission) => boolean, role?: RoleCode | null): string {
+  if (role === 'HOST') return '/home';
   if (perms('dashboard.view')) return '/dashboard';
   if (perms('gate.operate')) return '/gate';
   if (perms('visitors.approve') || perms('visitors.create')) return '/visitors';
@@ -81,8 +88,22 @@ export function homeFor(perms: (p: Permission) => boolean): string {
 }
 
 function Home() {
-  const { can } = useAuth();
-  return <Navigate to={homeFor((p) => can(p))} replace />;
+  const { can, me } = useAuth();
+  return <Navigate to={homeFor((p) => can(p), me?.user.role)} replace />;
+}
+
+/** Old paths (/personnel…, /contractors…, /temporary-access…) and server links keep working: same record, new route. */
+function LegacyRedirect() {
+  const { pathname, search, hash } = useLocation();
+  return <Navigate to={appPath(pathname) + search + hash} replace />;
+}
+
+/** Unit detail: staff with units.view, or a host account looking at its own unit (the server enforces the same). */
+function UnitRoute({ children }: { children: ReactNode }) {
+  const { can, me } = useAuth();
+  const { id } = useParams();
+  const own = me?.user.unitId != null && String(me.user.unitId) === id;
+  return can('units.view') || own ? <>{children}</> : <NotAuthorized />;
 }
 
 function RequireSession({ children }: { children: ReactNode }) {
@@ -153,19 +174,28 @@ export default function App() {
           <Route path="visitors/new" element={page(['visitors.create'], <VisitorNewPage />)} />
           <Route path="visitors/:id" element={page(['visitors.view', 'visitors.view_all'], <VisitorDetailPage />)} />
           <Route path="approvals" element={page(['visitors.approve'], <ApprovalsPage />)} />
-          <Route path="personnel" element={page(['personnel.view'], <PersonnelPage />)} />
-          <Route path="personnel/new" element={page(['personnel.manage'], <PersonnelFormPage />)} />
-          <Route path="personnel/:id" element={page(['personnel.view'], <PersonnelDetailPage />)} />
-          <Route path="personnel/:id/edit" element={page(['personnel.manage'], <PersonnelFormPage />)} />
+          {/* My home: the landing page of host accounts (residents and employees). Accounts without a unit see a short explanation. */}
+          <Route path="home" element={<MyHomePage />} />
+          <Route path="units" element={page(['units.view'], <UnitsPage />)} />
+          <Route path="units/new" element={page(['units.manage'], <UnitFormPage />)} />
+          <Route path="units/:id" element={<UnitRoute><UnitDetailPage /></UnitRoute>} />
+          <Route path="units/:id/edit" element={page(['units.manage'], <UnitFormPage />)} />
+          <Route path="people" element={page(['personnel.view'], <PersonnelPage />)} />
+          <Route path="people/new" element={page(['personnel.manage'], <PersonnelFormPage />)} />
+          <Route path="people/:id" element={page(['personnel.view'], <PersonnelDetailPage />)} />
+          <Route path="people/:id/edit" element={page(['personnel.manage'], <PersonnelFormPage />)} />
           <Route path="credentials" element={page(['credentials.view'], <CredentialsPage />)} />
           <Route path="credentials/:id" element={page(['credentials.view'], <CredentialDetailPage />)} />
-          <Route path="contractors" element={page(['contractors.view'], <ContractorsPage />)} />
-          <Route path="contractors/new" element={page(['contractors.manage'], <ContractorFormPage />)} />
-          <Route path="contractors/people/:id" element={page(['contractors.view'], <ContractorDetailPage />)} />
-          <Route path="contractors/people/:id/edit" element={page(['contractors.manage'], <ContractorFormPage />)} />
-          <Route path="temporary-access" element={page(['temp_access.view'], <TempAccessPage />)} />
-          <Route path="temporary-access/new" element={page(['temp_access.manage'], <TempAccessNewPage />)} />
-          <Route path="temporary-access/:id" element={page(['temp_access.view'], <TempAccessDetailPage />)} />
+          <Route path="staff" element={page(['contractors.view'], <ContractorsPage />)} />
+          <Route path="staff/new" element={page(['contractors.manage'], <ContractorFormPage />)} />
+          <Route path="staff/:id" element={page(['contractors.view'], <ContractorDetailPage />)} />
+          <Route path="staff/:id/edit" element={page(['contractors.manage'], <ContractorFormPage />)} />
+          <Route path="temporary-passes" element={page(['temp_access.view'], <TempAccessPage />)} />
+          <Route path="temporary-passes/new" element={page(['temp_access.manage'], <TempAccessNewPage />)} />
+          <Route path="temporary-passes/:id" element={page(['temp_access.view'], <TempAccessDetailPage />)} />
+          <Route path="personnel/*" element={<LegacyRedirect />} />
+          <Route path="contractors/*" element={<LegacyRedirect />} />
+          <Route path="temporary-access/*" element={<LegacyRedirect />} />
           <Route path="vehicles" element={page(['vehicles.view'], <VehiclesPage />)} />
           <Route path="vehicles/new" element={page(['vehicles.manage'], <VehicleFormPage />)} />
           <Route path="vehicles/:id" element={page(['vehicles.view'], <VehicleDetailPage />)} />

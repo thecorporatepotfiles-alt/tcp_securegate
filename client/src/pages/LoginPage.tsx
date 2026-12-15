@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Building2, Lock, ShieldCheck } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { clearLastPath } from '../lib/browserRouting';
@@ -9,13 +9,17 @@ import { Wordmark, LogoMark } from '../components/Logo';
 import { DemoBanner } from '../components/layout/AppShell';
 import { Avatar, Button, Input, Modal, Notice, cx } from '../components/ui';
 import { homeFor } from '../App';
-import type { RoleCode } from '../../../shared/constants';
+import { ROLE_INFO } from '../../../shared/constants';
 
 const HIGHLIGHTS = [
-  serverCopy('Role- and location-based access, enforced on the server', "Role- and location-based access rules, applied by SecureGate's server code running in this page"),
+  serverCopy('Role- and site-based access, enforced on the server', "Role- and site-based access rules, applied by SecureGate's server code running in this page"),
+  'Residents and employees approve visitors and deliveries for their own unit only',
   serverCopy('Signed QR visitor passes with server-side verification', 'Signed QR visitor passes, verified by the same rules'),
   serverCopy('Append-only movement records and audit trail', 'Append-only movement records and audit trail (a demonstration: data in this browser is not protected)'),
 ];
+
+/** The walkthrough's accounts, in the order the server lists them first; every other demo account is behind "Show all". */
+const FEATURED = ['admin', 'mgmt.admin', 'gm.manager', 'gm.a1204', 'gm.guard', 'obp.reception', 'obp.host', 'auditor'];
 
 /** Browser edition: the restore notice belongs to one dataset, so a dismissal is remembered per dataset for this tab. */
 const RESTORE_DISMISSED_KEY = 'sg-restore-notice-dismissed';
@@ -26,15 +30,6 @@ function readRestoreDismissed(): string | null {
     return null;
   }
 }
-
-const ROLE_BLURB: Record<RoleCode, string> = {
-  SYSTEM_ADMIN: 'Configure locations, gates, users, roles and workflow rules',
-  HQ_ADMIN: 'Consolidated view across all locations',
-  LOCATION_ADMIN: 'Run one location: personnel, credentials, reviews',
-  HOST: 'Request, approve and receive visitors',
-  GUARD: 'Simplified, touch-friendly gate interface',
-  AUDITOR: 'Read-only records, reports and audit trail',
-};
 
 export default function LoginPage() {
   const { me, config, refresh, expiredReason, can } = useAuth();
@@ -64,7 +59,7 @@ export default function LoginPage() {
   // Browser edition: after a failed restore, ?next is the page of a session in the discarded data and may
   // belong to another role, so whoever signs in starts at their own home page.
   const next = BROWSER_EDITION && host?.restoreNotice ? null : sp.get('next');
-  if (me) return <Navigate to={next ?? homeFor((p) => can(p))} replace />;
+  if (me) return <Navigate to={next ?? homeFor((p) => can(p), me.user.role)} replace />;
 
   // Once the session loads, the redirect above takes over. A second navigate() here raced with it and
   // could leave the app on '/' with the home redirect already spent (always so with the in-memory router).
@@ -112,13 +107,11 @@ export default function LoginPage() {
     }
   };
 
-  const primaryDemo = ['admin', 'hq.admin', 'alpha.admin', 'alpha.officer', 'alpha.host', 'alpha.guard', 'bravo.guard', 'auditor'];
-  const accounts = (config?.demoAccounts ?? []).slice().sort((a, b) => {
-    const ia = primaryDemo.indexOf(a.username);
-    const ib = primaryDemo.indexOf(b.username);
-    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-  });
-  const visible = showAll ? accounts : accounts.filter((a) => primaryDemo.includes(a.username));
+  // The server lists the walkthrough's accounts first and in order; keep that order.
+  const accounts = config?.demoAccounts ?? [];
+  const featured = accounts.filter((a) => FEATURED.includes(a.username));
+  const primary = featured.length ? featured : accounts.slice(0, FEATURED.length);
+  const visible = showAll ? accounts : primary;
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
@@ -132,9 +125,9 @@ export default function LoginPage() {
           <div className="mt-auto max-w-md">
             <div className="mb-4 h-px w-16 bg-gold-400" />
             {/* Not the page heading: this panel is hidden below lg, and the h1 must be there at every width. */}
-            <p className="text-[34px] leading-tight font-semibold tracking-tight">Secure gate, visitor and entry–exit management.</p>
+            <p className="text-[30px] leading-tight font-semibold tracking-tight">Gate, visitor and entry–exit management for apartments, gated communities and office complexes.</p>
             <p className="mt-4 text-[15px] leading-relaxed text-forest-200/80">
-              One accountable record of who is inside — personnel, visitors, contractors, vehicles and deliveries — across headquarters and every location.
+              One accountable record of who is inside — residents, employees, visitors, daily help, vendors, deliveries and vehicles — for every site your management office runs.
             </p>
             <ul className="mt-8 space-y-3 text-sm text-forest-200/90">
               {HIGHLIGHTS.map((t) => (
@@ -172,7 +165,7 @@ export default function LoginPage() {
             {config?.demo && accounts.length > 0 && (
               <div className="mb-8">
                 <h2 className="text-xl font-semibold tracking-tight">Choose a demonstration role</h2>
-                <p className="mt-1 text-sm text-ink-2">One-click sign-in with synthetic demo accounts. Each role sees only what it is permitted to.</p>
+                <p className="mt-1 text-sm text-ink-2">One-click sign-in with synthetic demo accounts. Each role sees only what it is permitted to: a resident or employee sees only their own unit.</p>
                 <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
                   {visible.map((a) => (
                     <button
@@ -187,11 +180,25 @@ export default function LoginPage() {
                     >
                       <Avatar name={a.displayName} size={38} tone={a.role === 'GUARD' ? 'gold' : 'forest'} />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[13.5px] font-semibold text-ink">{a.roleName}</span>
-                        <span className="block text-xs text-ink-2">{a.displayName}</span>
-                        {/* Own line, never truncated: the location is what tells same-role demo accounts apart. */}
-                        {a.locationName && <span className="block text-xs font-medium text-forest-700">{a.locationName}</span>}
-                        <span className="mt-1 block text-[11.5px] leading-snug text-ink-3">{ROLE_BLURB[a.role]}</span>
+                        <span className="block text-[13.5px] font-semibold text-ink">{ROLE_INFO[a.role]?.name ?? a.roleName}</span>
+                        <span className="block text-xs text-ink-2">
+                          {a.displayName}
+                          {/* The designation adds to the role name only when it says something else (e.g. "Resident (owner)", "Receptionist"). */}
+                          {a.designation && !(ROLE_INFO[a.role]?.name ?? a.roleName).toLowerCase().includes(a.designation.toLowerCase()) && <span className="text-ink-3"> · {a.designation}</span>}
+                        </span>
+                        {/* Own line, never truncated: the site (and a host's unit) is what tells same-role demo accounts apart. */}
+                        {(a.locationName || a.unitCode) && (
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs font-medium text-forest-700">
+                            {a.unitCode && (
+                              <span className="inline-flex items-center gap-1 rounded bg-forest-50 px-1.5 py-px font-semibold text-forest-800">
+                                <Building2 className="size-3" aria-hidden />
+                                {a.unitCode}
+                              </span>
+                            )}
+                            {a.locationName}
+                          </span>
+                        )}
+                        <span className="mt-1 block text-[11.5px] leading-snug text-ink-3">{ROLE_INFO[a.role]?.description}</span>
                       </span>
                       <ArrowRight className="mt-1 size-4 shrink-0 text-ink-3 transition-transform group-hover:translate-x-0.5 group-hover:text-forest-700" aria-hidden />
                     </button>
@@ -199,7 +206,7 @@ export default function LoginPage() {
                 </div>
                 {accounts.length > visible.length || showAll ? (
                   <button type="button" className="-mx-3 mt-1 inline-flex min-h-11 items-center rounded-lg px-3 text-[13px] font-medium text-forest-700 hover:text-forest-900" onClick={() => setShowAll((v) => !v)}>
-                    {showAll ? 'Show fewer demo accounts' : `Show all ${accounts.length} demo accounts (other locations)`}
+                    {showAll ? 'Show fewer demo accounts' : `Show all ${accounts.length} demo accounts (other sites and units)`}
                   </button>
                 ) : null}
               </div>

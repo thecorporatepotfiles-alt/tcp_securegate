@@ -10,9 +10,22 @@ import {
   RESULT_INFO,
   ROLE_INFO,
   VISIT_STATUS_INFO,
+  APPROVAL_METHOD_LABEL,
+  CONTRACTOR_CATEGORY_LABEL,
+  DEFAULT_DELIVERY_CATEGORIES,
+  DEFAULT_VEHICLE_CATEGORIES,
+  GATE_MODE_LABEL,
+  GATE_TYPE_LABEL,
+  LOCATION_KIND_LABEL,
+  PERSON_TYPE_LABEL,
+  SITE_TYPE_LABEL,
+  UNIT_STATUS_INFO,
+  UNIT_TYPE_LABEL,
+  VEHICLE_AUTH_INFO,
+  VEHICLE_OWNER_TYPE_LABEL,
   type Tone,
 } from '../../../../shared/constants';
-import { fmtDate, fmtDateTime, titleCase } from '../../lib/format';
+import { fmtDate, fmtDateTime, subjectOrgText, subjectRefText, titleCase } from '../../lib/format';
 import { Badge, Pill } from '../ui';
 import { EventTypeBadge } from '../status';
 import { OutcomeBadge } from './OutcomeBadge';
@@ -40,8 +53,29 @@ const CREDENTIAL_ACTION: Record<string, string> = {
   EXPIRED: 'Expired',
 };
 
-/** Human label + tone for a status-like code, whatever report it comes from. */
-export function codeInfo(code: string, columnKey?: string): { label: string; tone?: Tone } {
+/** Labels that depend on the column: the same code can mean different things (e.g. AUTHORIZED, OTHER, PERSONNEL). */
+const COLUMN_LABELS: Record<string, Record<string, string>> = {
+  mode: GATE_MODE_LABEL,
+  gateType: GATE_TYPE_LABEL,
+  ownerType: VEHICLE_OWNER_TYPE_LABEL,
+  personType: PERSON_TYPE_LABEL,
+  unitType: UNIT_TYPE_LABEL,
+  siteType: SITE_TYPE_LABEL,
+  approvalMethod: APPROVAL_METHOD_LABEL,
+  kind: LOCATION_KIND_LABEL,
+};
+const DELIVERY_CATEGORY = Object.fromEntries(DEFAULT_DELIVERY_CATEGORIES.map((c) => [c.code, c.label]));
+const VEHICLE_CATEGORY = Object.fromEntries(DEFAULT_VEHICLE_CATEGORIES.map((c) => [c.code, c.label]));
+/** Codes with one meaning wherever they appear, checked after the status maps. */
+const OTHER_LABELS: Record<string, string>[] = [PERSON_TYPE_LABEL, UNIT_TYPE_LABEL, SITE_TYPE_LABEL, APPROVAL_METHOD_LABEL, CONTRACTOR_CATEGORY_LABEL, DELIVERY_CATEGORY, VEHICLE_CATEGORY, VEHICLE_OWNER_TYPE_LABEL, GATE_TYPE_LABEL];
+
+/** Human label + tone for a status-like code, whatever report it comes from (reportKey narrows ambiguous codes). */
+export function codeInfo(code: string, columnKey?: string, reportKey?: string): { label: string; tone?: Tone } {
+  if (columnKey && COLUMN_LABELS[columnKey]?.[code]) return { label: COLUMN_LABELS[columnKey][code] };
+  if (columnKey === 'authorizationStatus' && code in VEHICLE_AUTH_INFO) return VEHICLE_AUTH_INFO[code as keyof typeof VEHICLE_AUTH_INFO];
+  if (columnKey === 'status' && reportKey?.startsWith('vehicle') && code in VEHICLE_AUTH_INFO) return VEHICLE_AUTH_INFO[code as keyof typeof VEHICLE_AUTH_INFO];
+  if (columnKey === 'category' && reportKey?.startsWith('deliver') && DELIVERY_CATEGORY[code]) return { label: DELIVERY_CATEGORY[code] };
+  if (columnKey === 'category' && reportKey?.startsWith('vehicle') && VEHICLE_CATEGORY[code]) return { label: VEHICLE_CATEGORY[code] };
   if (columnKey === 'outcome' && AUDIT_OUTCOME[code]) return AUDIT_OUTCOME[code];
   if (columnKey === 'action' && CREDENTIAL_ACTION[code]) return { label: CREDENTIAL_ACTION[code] };
   if (columnKey === 'actorRole' && code in ROLE_INFO) return { label: ROLE_INFO[code as keyof typeof ROLE_INFO].name };
@@ -58,6 +92,8 @@ export function codeInfo(code: string, columnKey?: string): { label: string; ton
   if (code === 'REVOKED') return { label: 'Revoked', tone: 'danger' };
   if (code === 'PRE_REGISTERED') return { label: 'Pre-registered' };
   if (code === 'WALK_IN') return { label: 'Walk-in' };
+  if (code in UNIT_STATUS_INFO) return UNIT_STATUS_INFO[code as keyof typeof UNIT_STATUS_INFO];
+  for (const map of OTHER_LABELS) if (map[code]) return { label: map[code] };
   return { label: titleCase(code) };
 }
 
@@ -101,8 +137,8 @@ export function MetadataSummary({ raw }: { raw: unknown }) {
 }
 
 const SHORT_METHOD: Record<string, string> = {
-  CREDENTIAL: 'Credential',
-  MOCK_READER: 'Mock reader',
+  CREDENTIAL: 'Card number',
+  MOCK_READER: 'Card reader (simulated)',
   QR: 'QR (simulated)',
   REFERENCE: 'Manual reference',
   PLATE: 'Plate lookup',
@@ -115,7 +151,11 @@ export function methodLabel(code: string): string {
   return SHORT_METHOD[code] ?? VERIFICATION_METHOD_LABEL[code as keyof typeof VERIFICATION_METHOD_LABEL] ?? code;
 }
 
-export function renderReportCell(col: ReportColumn, value: unknown): ReactNode {
+/**
+ * One report cell. Pass the whole row when you have it: movement rows carry subjectType, which tells a vehicle's
+ * owner-type or category fallback (e.g. PERSONNEL, TWO_WHEELER) apart from free text, so it can be shown as a label.
+ */
+export function renderReportCell(col: ReportColumn, value: unknown, reportKey?: string, row?: Record<string, unknown>): ReactNode {
   if (value === null || value === undefined || value === '') return <span className="text-ink-3">—</span>;
   if (col.key === 'metadata') return <MetadataSummary raw={value} />;
   switch (col.type) {
@@ -131,11 +171,17 @@ export function renderReportCell(col: ReportColumn, value: unknown): ReactNode {
       const code = String(value);
       if (col.key === 'eventType' && (code === 'ENTRY' || code === 'EXIT')) return <EventTypeBadge type={code} />;
       if (col.key === 'outcome' && ['RECORDED', 'RECORDED_AFTER_REVIEW', 'CORRECTION_ENTRY'].includes(code)) return <OutcomeBadge outcome={code} />;
-      const info = codeInfo(code, col.key);
+      const info = codeInfo(code, col.key, reportKey);
       return info.tone ? <Badge tone={info.tone}>{info.label}</Badge> : <Pill className="whitespace-nowrap">{info.label}</Pill>;
     }
     default: {
       const text = String(value);
+      const subjectType = typeof row?.subjectType === 'string' ? row.subjectType : null;
+      if (col.key === 'subjectOrganization') return <span className="whitespace-nowrap">{subjectOrgText(subjectType, text)}</span>;
+      if (col.key === 'subjectReference') {
+        const label = subjectRefText(subjectType, text);
+        if (label !== text) return <span className="whitespace-nowrap">{label}</span>;
+      }
       if (col.key === 'method' || col.key === 'verificationMethod') return <span className="whitespace-nowrap" title={VERIFICATION_METHOD_LABEL[text as keyof typeof VERIFICATION_METHOD_LABEL]}>{methodLabel(text)}</span>;
       if (REFERENCE_KEYS.has(col.key)) return <span className="font-mono text-xs whitespace-nowrap text-ink-2">{text}</span>;
       if (LONG_TEXT_KEYS.has(col.key)) return <span className="block max-w-xs min-w-[180px] break-words">{text}</span>;

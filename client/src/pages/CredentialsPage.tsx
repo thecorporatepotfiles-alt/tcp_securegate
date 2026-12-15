@@ -25,12 +25,12 @@ export default function CredentialsPage() {
   return (
     <>
       <PageHeader
-        title="Credentials"
-        subtitle="RFID/NFC credential register. Assign new credentials from a personnel or contractor record."
+        title="Access cards"
+        subtitle="Register of RFID/NFC access cards and tags. Issue a new card from a person's or staff member's record."
         actions={<SimulatedTag>Mock reader — no hardware</SimulatedTag>}
       />
       <Notice tone="info" className="mb-4" title="Integration boundary">
-        A credential carries only an opaque card/tag number. {serverCopy('Personal details stay in the protected database.', 'Personal details stay in the SecureGate database, not on the credential.')} Compatible, separately approved readers can later submit the
+        An access card or tag carries only an opaque number. {serverCopy('Personal details stay in the protected database.', 'Personal details stay in the SecureGate database, not on the card.')} Compatible, separately approved readers can later submit the
         same number to the existing verification service; hardware compatibility is not claimed until tested.
       </Notice>
       <FilterBar>
@@ -44,8 +44,8 @@ export default function CredentialsPage() {
           onChange={(e) => set({ holderType: e.target.value })}
           options={[
             { value: '', label: 'All holders' },
-            { value: 'PERSONNEL', label: 'Personnel' },
-            { value: 'CONTRACTOR', label: 'Contractors' },
+            { value: 'PERSONNEL', label: 'Residents, employees & staff' },
+            { value: 'CONTRACTOR', label: 'Staff & vendors' },
           ]}
         />
         <Select
@@ -72,7 +72,7 @@ export default function CredentialsPage() {
               rowHref={(r) => `/credentials/${r.id}`}
               sort={{ key: values.sort, dir: values.dir as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
-              empty={<EmptyState icon={<CreditCard className="size-5" />} title="No credentials match" description="Clear the filters, or assign a credential from a personnel or contractor record." />}
+              empty={<EmptyState icon={<CreditCard className="size-5" />} title="No access cards match" description="Clear the filters, or issue a card from a person's or staff member's record." />}
               columns={[
                 { key: 'number', header: 'Credential', sortKey: 'number', render: (r) => <span className="font-mono text-[13px] font-semibold whitespace-nowrap">{r.credentialNumber}</span> },
                 {
@@ -89,7 +89,7 @@ export default function CredentialsPage() {
                     );
                   },
                 },
-                { key: 'holderType', header: 'Holder type', hideBelow: 'md', render: (r) => (r.holderType === 'PERSONNEL' ? 'Personnel' : 'Contractor') },
+                { key: 'holderType', header: 'Holder type', hideBelow: 'md', render: (r) => (r.holderType === 'PERSONNEL' ? 'Resident / employee / staff' : 'Staff & vendors') },
                 {
                   key: 'type',
                   header: 'Type',

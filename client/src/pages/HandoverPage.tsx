@@ -84,15 +84,15 @@ export default function HandoverPage() {
     <>
       <PageHeader
         title="Shift handover"
-        subtitle="A live summary of outstanding administrative items for the incoming shift, and a record of each handover."
+        subtitle="A live summary of outstanding items for the incoming shift — exceptions, visitors awaiting action and incomplete deliveries — and a record of each handover."
         actions={
           locations.length > 1 && (
-            <Select aria-label="Location" className="w-auto" value={locationId ?? ''} onChange={(e) => setLocationId(Number(e.target.value))} options={locations.map((l) => ({ value: l.id, label: l.name }))} />
+            <Select aria-label="Site" className="w-auto" value={locationId ?? ''} onChange={(e) => setLocationId(Number(e.target.value))} options={locations.map((l) => ({ value: l.id, label: l.name }))} />
           )
         }
       />
       {!locationId ? (
-        <EmptyState title="No location available" />
+        <EmptyState title="No site available" />
       ) : (
         <>
           <Card className="mb-5">
@@ -153,7 +153,7 @@ export default function HandoverPage() {
                 </Notice>
                 <form onSubmit={submit} className="grid gap-4">
                   <Input label="Shift" required value={form.shiftLabel} onChange={(e) => setForm((f) => ({ ...f, shiftLabel: e.target.value }))} maxLength={60} />
-                  <Select label="Gate (optional)" value={form.gateId} onChange={(e) => setForm((f) => ({ ...f, gateId: e.target.value }))} placeholder="Whole location" options={(location?.gates ?? []).map((g) => ({ value: g.id, label: g.name }))} />
+                  <Select label="Gate (optional)" value={form.gateId} onChange={(e) => setForm((f) => ({ ...f, gateId: e.target.value }))} placeholder="Whole site" options={(location?.gates ?? []).map((g) => ({ value: g.id, label: g.name }))} />
                   <Select
                     label="Incoming user"
                     value={form.handedOverTo}

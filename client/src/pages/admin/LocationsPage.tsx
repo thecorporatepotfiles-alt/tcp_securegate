@@ -20,8 +20,8 @@ export default function LocationsPage() {
   return (
     <>
       <PageHeader
-        title="Locations & gates"
-        subtitle={isSysAdmin ? 'Headquarters and locations, each with its own gates. Users only see locations they are assigned to.' : 'Gates at your location. Only a System Administrator can create or edit locations.'}
+        title="Sites & gates"
+        subtitle={isSysAdmin ? 'The management office and each site, with its own gates. Users only see the sites they are assigned to.' : 'Gates at your site. Only a System Administrator can create or edit sites.'}
         actions={
           isSysAdmin && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setLocEdit('new')}>
@@ -45,12 +45,12 @@ export default function LocationsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-semibold text-ink">{l.name}</h2>
                     <Badge tone={l.kind === 'HQ' ? 'info' : 'neutral'} icon={false}>
-                      {l.kind === 'HQ' ? 'Headquarters' : 'Location'}
+                      {l.kind === 'HQ' ? 'Management office' : 'Site'}
                     </Badge>
                     {!l.isActive && <Badge tone="danger">Inactive</Badge>}
                   </div>
                   <div className="mt-0.5 text-xs text-ink-3">
-                    <span className="font-mono">{l.code}</span> · {l.personnelCount} personnel · {l.userCount} users{l.addressNote ? ` · ${l.addressNote}` : ''}
+                    <span className="font-mono">{l.code}</span> · {l.personnelCount} people · {l.userCount} users{l.addressNote ? ` · ${l.addressNote}` : ''}
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -154,8 +154,8 @@ function LocationModal({ location, onClose }: { location: Row | null; onClose: (
           value={form.kind}
           onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}
           options={[
-            { value: 'LOCATION', label: 'Location' },
-            { value: 'HQ', label: 'Headquarters' },
+            { value: 'LOCATION', label: 'Site' },
+            { value: 'HQ', label: 'Management office' },
           ]}
         />
         <Input label="Note (non-sensitive)" value={form.addressNote} onChange={(e) => setForm((f) => ({ ...f, addressNote: e.target.value }))} hint="Do not record sensitive site details" />

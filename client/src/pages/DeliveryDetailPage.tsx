@@ -93,7 +93,7 @@ export default function DeliveryDetailPage() {
       />
       <Notice tone="info" className="mb-5" title="Authorization is not inspection">
         "Authorized to proceed" records an administrative decision only. It is not proof of inspection or acceptance; package handling and inspection follow the
-        establishment's approved procedures.
+        site's approved procedures.
       </Notice>
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">

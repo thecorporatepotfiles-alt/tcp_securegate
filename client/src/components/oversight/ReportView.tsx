@@ -12,6 +12,7 @@ import { useToast } from '../toast';
 import { Button, Card, DataTable, EmptyState, ErrorState, FilterBar, Notice, Pagination, SearchInput, Select, Spinner, type Column } from '../ui';
 import { DateRangeFilter, presetRange } from './DateRangeFilter';
 import { codeInfo, renderReportCell, type ReportColumn } from './reportCells';
+import { UnitFilters } from '../UnitPicker';
 
 export interface ReportDefinition {
   key: string;
@@ -19,7 +20,8 @@ export interface ReportDefinition {
   description: string;
   group: string;
   columns: ReportColumn[];
-  filters: { gate?: boolean; category?: string[]; status?: string[] };
+  /** unit: the report can be narrowed to one unit or block (servers with units only). */
+  filters: { gate?: boolean; category?: string[]; status?: string[]; unit?: 'subject' | 'column' };
   dateFiltered: boolean;
   sortable: string[];
 }
@@ -47,7 +49,7 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
   const def = defs.data?.find((d) => d.key === reportKey);
   const week = presetRange('7d');
   const defaults = useMemo(
-    () => ({ from: week.from, to: week.to, locationId: '', gateId: '', category: '', status: '', q: '', sort: '', dir: '' }),
+    () => ({ from: week.from, to: week.to, locationId: '', gateId: '', category: '', status: '', block: '', unitId: '', unitCode: '', q: '', sort: '', dir: '' }),
     [week.from, week.to],
   );
   const { values, set, page, setPage } = useListParams(defaults);
@@ -59,6 +61,9 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
     gateId: def?.filters.gate ? values.gateId : '',
     category: values.category,
     status: values.status,
+    // unitCode only labels the unit chip; the server filters by unitId or block.
+    unitId: def?.filters.unit ? values.unitId : '',
+    block: def?.filters.unit ? values.block : '',
     q: values.q,
     sort: values.sort,
     dir: values.dir,
@@ -123,10 +128,10 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
     header: c.label,
     sortKey: def.sortable.includes(c.key) ? c.key : undefined,
     align: c.type === 'number' ? 'right' : undefined,
-    render: (r: Row) => renderReportCell(c, r[c.key]),
+    render: (r: Row) => renderReportCell(c, r[c.key], reportKey, r),
   }));
   const rangeText = filters.from || filters.to ? `${fmtDate(filters.from)} – ${fmtDate(filters.to)}` : 'All dates';
-  const scopeText = selectedLocation ? locationName(selectedLocation) : 'All authorized locations';
+  const scopeText = selectedLocation ? locationName(selectedLocation) : 'All sites';
 
   return (
     <>
@@ -147,14 +152,14 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
       <FilterBar>
         <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search this report…" />
         {locations.length > 1 && (
-          <Select aria-label="Location" className="w-auto max-w-[220px]" value={values.locationId || (locationId ? String(locationId) : '')}
+          <Select aria-label="Site" className="w-auto max-w-[220px]" value={values.locationId || (locationId ? String(locationId) : '')}
             onChange={(e) => {
-              // The report follows the global location scope (same as the header switcher).
+              // The report follows the global site scope (same as the header switcher).
               setLocationId(e.target.value ? Number(e.target.value) : null);
               set({ locationId: '', gateId: '' });
             }}
           >
-            {allowAll && <option value="">All authorized locations</option>}
+            {allowAll && <option value="">All sites</option>}
             {locations.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
@@ -163,6 +168,7 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
           </Select>
         )}
         {def.filters.gate && <Select aria-label="Gate" className="w-auto max-w-[240px]" value={values.gateId} onChange={(e) => set({ gateId: e.target.value })} placeholder="All gates" options={gateOptions} />}
+        {def.filters.unit && can('units.view') && <UnitFilters locationId={selectedLocation} block={values.block} unitId={values.unitId} unitCode={values.unitCode} onChange={set} />}
         {def.filters.category && (
           <Select
             aria-label="Category"
@@ -170,7 +176,7 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
             value={values.category}
             onChange={(e) => set({ category: e.target.value })}
             placeholder="All categories"
-            options={def.filters.category.map((c) => ({ value: c, label: codeInfo(c, 'category').label }))}
+            options={def.filters.category.map((c) => ({ value: c, label: codeInfo(c, 'category', reportKey).label }))}
           />
         )}
         {def.filters.status && (
@@ -180,7 +186,7 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
             value={values.status}
             onChange={(e) => set({ status: e.target.value })}
             placeholder={reportKey === 'audit-history' ? 'Any outcome' : 'Any status'}
-            options={def.filters.status.map((s) => ({ value: s, label: codeInfo(s, reportKey === 'audit-history' ? 'outcome' : reportKey === 'credential-history' ? 'action' : 'status').label }))}
+            options={def.filters.status.map((s) => ({ value: s, label: codeInfo(s, reportKey === 'audit-history' ? 'outcome' : reportKey === 'credential-history' ? 'action' : 'status', reportKey).label }))}
           />
         )}
       </FilterBar>
@@ -207,7 +213,7 @@ export function ReportView({ reportKey, header }: { reportKey: string; header: (
               columns={columns}
               sort={{ key: values.sort, dir: (values.dir || 'desc') as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
-              empty={<EmptyState icon={<FileBarChart2 className="size-5" />} title="No rows for these filters" description="Widen the date range, choose another location or clear the search." />}
+              empty={<EmptyState icon={<FileBarChart2 className="size-5" />} title="No rows for these filters" description="Widen the date range, choose another site or clear the search." />}
             />
             {q.data && (
               <div className="no-print">

@@ -25,9 +25,9 @@ export default function TempAccessPage() {
   return (
     <>
       <PageHeader
-        title="Temporary access"
-        subtitle="Short-term access for personnel without their credential, attached staff, trainees and short-term workers. Access expires automatically at the end of its validity."
-        actions={canManage && <ButtonLink to="/temporary-access/new" variant="primary" icon={<Plus className="size-4" />}>Issue temporary access</ButtonLink>}
+        title="Temporary passes"
+        subtitle="Short-term passes for movers, interior works, long-stay guests and residents or staff without their card. A pass expires automatically at the end of its validity."
+        actions={canManage && <ButtonLink to="/temporary-passes/new" variant="primary" icon={<Plus className="size-4" />}>Issue temporary pass</ButtonLink>}
       />
       <FilterBar>
         <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search holder, reference, organization, reason" />
@@ -51,8 +51,8 @@ export default function TempAccessPage() {
           onChange={(e) => set({ holderType: e.target.value })}
           options={[
             { value: '', label: 'All holders' },
-            { value: 'PERSONNEL', label: 'Personnel' },
-            { value: 'CONTRACTOR', label: 'Contractors' },
+            { value: 'PERSONNEL', label: 'Residents, employees & staff' },
+            { value: 'CONTRACTOR', label: 'Staff & vendors' },
             { value: 'INDIVIDUAL', label: 'Individuals' },
           ]}
         />
@@ -66,15 +66,15 @@ export default function TempAccessPage() {
               loading={q.isFetching && !q.data}
               rows={q.data?.items ?? []}
               rowKey={(r) => r.id}
-              rowHref={(r) => `/temporary-access/${r.id}`}
+              rowHref={(r) => `/temporary-passes/${r.id}`}
               sort={{ key: values.sort, dir: values.dir as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
               empty={
                 <EmptyState
                   icon={<KeyRound className="size-5" />}
-                  title="No temporary access records match"
-                  description={canManage ? 'Clear the filters, or issue temporary access for a specific person and time window.' : 'Clear the search or filters.'}
-                  action={canManage ? <ButtonLink to="/temporary-access/new">Issue temporary access</ButtonLink> : undefined}
+                  title="No temporary passes match"
+                  description={canManage ? 'Clear the filters, or issue a temporary pass for a specific person and time window.' : 'Clear the search or filters.'}
+                  action={canManage ? <ButtonLink to="/temporary-passes/new">Issue temporary pass</ButtonLink> : undefined}
                 />
               }
               columns={[
@@ -94,7 +94,7 @@ export default function TempAccessPage() {
                 },
                 { key: 'reference', header: 'Reference', hideBelow: 'md', render: (r) => <div><div className="font-mono text-xs">{r.reference}</div><Pill className="mt-1">{HOLDER_LABEL[r.holderType]}</Pill></div> },
                 { key: 'reason', header: 'Reason', hideBelow: 'lg', render: (r) => <span className="line-clamp-2 max-w-[260px]">{r.reason}</span> },
-                ...(allowAll && !locationId ? [{ key: 'location', header: 'Location', hideBelow: 'lg' as const, render: (r: Row) => r.locationName }] : []),
+                ...(allowAll && !locationId ? [{ key: 'location', header: 'Site', hideBelow: 'lg' as const, render: (r: Row) => r.locationName }] : []),
                 {
                   key: 'valid',
                   header: 'Valid',

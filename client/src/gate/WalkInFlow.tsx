@@ -69,7 +69,7 @@ export function WalkInFlow() {
               <VisitStatusBadge status={created.status} />
             </div>
             <p className="mx-auto mt-4 max-w-md text-[15px] text-forest-200/90">
-              {created.hostName} has been notified in-app. <strong className="text-white">Entry is not permitted yet</strong> — the host must acknowledge and an approving officer must authorize the visit. When approved, verify the visitor from the visitor queue.
+              {created.hostName} has been notified in-app. <strong className="text-white">Entry is not permitted yet</strong> — the unit's host (or the site office) must approve the visit. When approved, verify the visitor from the visitor queue.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -106,7 +106,7 @@ export function WalkInFlow() {
           <GateInput label="Organization" value={form.company} onChange={set('company')} />
           <GateInput label="Contact number" inputMode="tel" value={form.phone} onChange={set('phone')} />
           <GateSelect
-            label="Host / approving officer"
+            label="Host / approver"
             required
             value={form.hostUserId}
             onChange={set('hostUserId')}

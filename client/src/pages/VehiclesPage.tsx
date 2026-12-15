@@ -4,9 +4,9 @@ import { api, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDate, fmtDateTime, titleCase } from '../lib/format';
+import { fmtDate, fmtDateTime, ownerTypeLabel, titleCase } from '../lib/format';
 import type { Row } from '../lib/types';
-import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES } from '../../../shared/constants';
+import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES, VEHICLE_OWNER_TYPE_LABEL } from '../../../shared/constants';
 import { ButtonLink, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, SearchInput, Select } from '../components/ui';
 import { PresenceBadge, VehicleAuthBadge } from '../components/status';
 
@@ -46,7 +46,7 @@ export default function VehiclesPage() {
             { value: 'OUTSIDE', label: 'Not inside' },
           ]}
         />
-        <Select aria-label="Owner type" className="w-auto" value={values.ownerType} onChange={(e) => set({ ownerType: e.target.value })} placeholder="Any owner type" options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: titleCase(o) }))} />
+        <Select aria-label="Owner type" className="w-auto" value={values.ownerType} onChange={(e) => set({ ownerType: e.target.value })} placeholder="Any owner type" options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: VEHICLE_OWNER_TYPE_LABEL[o] }))} />
       </FilterBar>
       <Card padded={false}>
         {q.isError ? (
@@ -81,7 +81,7 @@ export default function VehiclesPage() {
                   ),
                 },
                 { key: 'category', header: 'Category', sortKey: 'category', hideBelow: 'md', render: (r) => catLabel(r.category) },
-                { key: 'owner', header: 'Owner / association', hideBelow: 'lg', render: (r) => <div><div>{r.ownerDisplay ?? '—'}</div><div className="text-xs text-ink-3">{titleCase(r.ownerType)}</div></div> },
+                { key: 'owner', header: 'Owner / association', hideBelow: 'lg', render: (r) => <div><div>{r.ownerDisplay ?? '—'}</div><div className="text-xs text-ink-3">{ownerTypeLabel(r.ownerType)}</div></div> },
                 { key: 'location', header: 'Registered at', hideBelow: 'lg', render: (r) => r.locationName },
                 { key: 'auth', header: 'Authorization', render: (r) => <div><VehicleAuthBadge status={r.authorizationStatus} />{r.authorizedUntil && <div className="mt-0.5 text-xs text-ink-3">until {fmtDate(r.authorizedUntil)}</div>}</div> },
                 {

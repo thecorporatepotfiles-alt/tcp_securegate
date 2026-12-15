@@ -42,7 +42,7 @@ export default function ContractorDetailPage() {
     <>
       <PassPrintStyle />
       <PageHeader
-        back={{ to: '/contractors', label: 'Contractors' }}
+        back={{ to: '/staff', label: 'Staff & vendors' }}
         eyebrow={`${CONTRACTOR_CATEGORY_LABEL[c.category as ContractorCategory]} · ${c.reference}`}
         title={
           <span className="flex flex-wrap items-center gap-3">
@@ -56,7 +56,7 @@ export default function ContractorDetailPage() {
         subtitle={c.companyName}
         actions={
           canManage && (
-            <ButtonLink to={`/contractors/people/${id}/edit`} icon={<Pencil className="size-4" />}>
+            <ButtonLink to={`/staff/${id}/edit`} icon={<Pencil className="size-4" />}>
               Edit
             </ButtonLink>
           )
@@ -84,7 +84,7 @@ export default function ContractorDetailPage() {
                 { label: 'Category', value: <Pill>{CONTRACTOR_CATEGORY_LABEL[c.category as ContractorCategory]}</Pill> },
                 { label: 'Assignment / purpose', value: c.purpose },
                 { label: 'Sponsoring department', value: c.sponsoringDepartment },
-                { label: 'Sponsoring officer', value: c.sponsorName ?? '—' },
+                { label: 'Sponsor', value: c.sponsorName ?? '—' },
                 { label: 'Authorized location', value: c.locationName },
                 { label: 'Validity', value: `${fmtDate(c.validFrom)} – ${fmtDate(c.validUntil)}` },
                 { label: 'Permitted hours', value: hoursLabel(c.windowStart, c.windowEnd, c.allowedDays) },
@@ -97,20 +97,20 @@ export default function ContractorDetailPage() {
           </Card>
           {can('credentials.view') && (
             <Card>
-              <CardHeader title="Credentials" subtitle="Optional contractor card. The QR pass can be used instead." />
+              <CardHeader title="Access cards" subtitle="Optional card or tag. The QR pass can be used instead." />
               <CredentialPanel credentials={c.credentials} holderType="CONTRACTOR" holderId={id} canManage={can('credentials.manage') && canManage} invalidate={[key]} />
             </Card>
           )}
           <Card padded={false}>
             <div className="p-5 pb-0">
-              <CardHeader title="Temporary access" subtitle="Short-term access issued to this person" />
+              <CardHeader title="Temporary passes" subtitle="Short-term passes issued to this person" />
             </div>
             <DataTable<Row>
               dense
               rows={c.temporaryAccess as Row[]}
               rowKey={(t) => t.id}
-              rowHref={(t) => `/temporary-access/${t.id}`}
-              empty={<EmptyState title="No temporary access issued" />}
+              rowHref={(t) => `/temporary-passes/${t.id}`}
+              empty={<EmptyState title="No temporary pass issued" />}
               columns={[
                 { key: 'reference', header: 'Reference', render: (t) => <span className="font-mono text-xs">{t.reference}</span> },
                 { key: 'reason', header: 'Reason', render: (t) => t.reason },

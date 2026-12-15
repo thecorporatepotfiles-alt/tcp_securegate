@@ -50,7 +50,7 @@ export default function ExceptionDetailPage() {
   return (
     <>
       <PageHeader
-        back={{ to: '/exceptions', label: 'Administrative exceptions' }}
+        back={{ to: '/exceptions', label: 'Exceptions' }}
         eyebrow={EXCEPTION_CATEGORY_LABEL[x.category as ExceptionCategory] ?? titleCase(x.category)}
         title={
           <span className="flex flex-wrap items-center gap-3">
@@ -88,7 +88,7 @@ export default function ExceptionDetailPage() {
           <p className="mb-5 text-sm leading-relaxed whitespace-pre-line text-ink">{x.description}</p>
           <KeyValue
             items={[
-              { label: 'Location', value: x.locationName },
+              { label: 'Site', value: x.locationName },
               { label: 'Category', value: EXCEPTION_CATEGORY_LABEL[x.category as ExceptionCategory] ?? titleCase(x.category) },
               { label: 'Related record', value: related ? <Link to={related} className="text-forest-700 hover:underline">{x.relatedReference ?? 'View record'}</Link> : x.relatedReference },
               { label: 'Responsible', value: [x.responsibleUserName, x.responsibleRole ? ROLE_INFO[x.responsibleRole as RoleCode]?.name : null].filter(Boolean).join(' · ') || 'Unassigned' },

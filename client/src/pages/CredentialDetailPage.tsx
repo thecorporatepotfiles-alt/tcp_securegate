@@ -41,7 +41,7 @@ export default function CredentialDetailPage() {
     <>
       <PageHeader
         back={{ to: '/credentials', label: 'Credentials' }}
-        eyebrow="Credential"
+        eyebrow="Access card"
         title={
           <span className="flex flex-wrap items-center gap-3">
             <span className="font-mono">{c.credentialNumber}</span>
@@ -78,16 +78,16 @@ export default function CredentialDetailPage() {
         }
       />
       {blocked && (
-        <Notice tone={status === 'BLOCKED' || status === 'LOST' ? 'danger' : 'warning'} className="mb-5" title={`This credential is ${titleCase(status).toLowerCase()}`}>
+        <Notice tone={status === 'BLOCKED' || status === 'LOST' ? 'danger' : 'warning'} className="mb-5" title={`This card is ${titleCase(status).toLowerCase()}`}>
           Gate verification rejects it{c.statusReason ? ` — ${c.statusReason}` : ''}.
         </Notice>
       )}
       <div className="grid gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader title="Credential details" />
+          <CardHeader title="Card details" />
           <KeyValue
             items={[
-              { label: 'Credential number', value: <span className="font-mono">{c.credentialNumber}</span> },
+              { label: 'Card number', value: <span className="font-mono">{c.credentialNumber}</span> },
               { label: 'Type', value: CREDENTIAL_TYPE_LABEL[c.credentialType as CredentialType] },
               { label: 'Holder', value: holderTo ? <Link to={holderTo} className="text-forest-700 hover:underline">{c.holderName}</Link> : c.holderName },
               { label: 'Holder reference', value: <span className="font-mono">{c.holderReference}</span> },
@@ -95,15 +95,15 @@ export default function CredentialDetailPage() {
               { label: 'Valid until', value: c.validUntil ? fmtDateTime(c.validUntil) : 'No expiry' },
               { label: 'Issued', value: `${fmtDateTime(c.issuedAt)}${c.issuedBy ? ` by ${c.issuedBy}` : ''}` },
               { label: 'Status reason', value: c.statusReason },
-              { label: 'Replaces', value: c.replacesId ? <Link to={`/credentials/${c.replacesId}`} className="text-forest-700 hover:underline">Previous credential</Link> : null, hidden: !c.replacesId },
-              { label: 'Replaced by', value: c.replacedById ? <Link to={`/credentials/${c.replacedById}`} className="text-forest-700 hover:underline">Replacement credential</Link> : null, hidden: !c.replacedById },
+              { label: 'Replaces', value: c.replacesId ? <Link to={`/credentials/${c.replacesId}`} className="text-forest-700 hover:underline">Previous card</Link> : null, hidden: !c.replacesId },
+              { label: 'Replaced by', value: c.replacedById ? <Link to={`/credentials/${c.replacedById}`} className="text-forest-700 hover:underline">Replacement card</Link> : null, hidden: !c.replacedById },
             ]}
           />
         </Card>
         <Card>
           <CardHeader title="Future RFID/NFC readers" subtitle={<SimulatedTag>Simulated in this prototype</SimulatedTag>} />
           <p className="text-sm leading-relaxed text-ink-2">
-            The credential stores only an opaque number. Readers approved later would submit that number to the same{' '}
+            The card stores only an opaque number. Readers approved later would submit that number to the same{' '}
             {serverCopy('server-side verification service', 'verification service (here running in this page)')} used by the gate
             interface, so every rule, alert and audit record applies unchanged. No hardware is connected or claimed to be compatible.
           </p>
@@ -111,7 +111,7 @@ export default function CredentialDetailPage() {
       </div>
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Credential history" subtitle="Every issue, status change and replacement" />
+          <CardHeader title="Card history" subtitle="Every issue, status change and replacement" />
           <Timeline
             items={(c.history as Row[]).map((h) => ({
               id: h.id,
@@ -130,7 +130,7 @@ export default function CredentialDetailPage() {
             dense
             rows={c.recentUse as Row[]}
             rowKey={(r) => `${r.createdAt}-${r.gateName}`}
-            empty={<p className="px-5 py-8 text-center text-sm text-ink-3">This credential has not been presented at a gate yet.</p>}
+            empty={<p className="px-5 py-8 text-center text-sm text-ink-3">This card has not been presented at a gate yet.</p>}
             columns={[
               { key: 'createdAt', header: 'Time', render: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.createdAt)}</span> },
               { key: 'gateName', header: 'Gate' },

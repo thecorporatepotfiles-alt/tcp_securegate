@@ -53,7 +53,7 @@ export default function ContractorFormPage() {
   const params = useParams();
   const editId = params.id ? Number(params.id) : null;
   const navigate = useNavigate();
-  const goBack = useGoBack('/contractors');
+  const goBack = useGoBack('/staff');
   const { locations, locationId } = useLocationScope();
   const today = todayLocal();
   const existing = useQuery({ queryKey: ['contractors', 'detail', editId], queryFn: () => api.get<Row>(`/contractors/${editId}`), enabled: !!editId });
@@ -114,7 +114,7 @@ export default function ContractorFormPage() {
   const save = useAction((body: Record<string, unknown>) => (editId ? api.patch<Row>(`/contractors/${editId}`, body) : api.post<Row>('/contractors', body)), {
     success: editId ? 'Contractor record updated' : 'Contractor record created',
     invalidate: [['contractors'], ['contractor-companies']],
-    onSuccess: (r) => navigate(`/contractors/people/${r.id}`),
+    onSuccess: (r) => navigate(`/staff/${r.id}`),
     silentError: true,
     onError: (e) => {
       setServerError(e instanceof ApiError ? e.message : 'Could not save');
@@ -127,10 +127,10 @@ export default function ContractorFormPage() {
   if (!editId && companies.data && companies.data.filter((c) => c.status === 'ACTIVE').length === 0) {
     return (
       <>
-        <PageHeader back={{ to: '/contractors', label: 'Contractors' }} title="Add contractor" />
+        <PageHeader back={{ to: '/staff', label: 'Staff & vendors' }} title="Add staff or vendor" />
         <Notice tone="info" title="Add an organization first">
           People are always registered under an active contractor, vendor or service organization.{' '}
-          <ButtonLink to="/contractors?tab=organizations" size="sm" className="ml-2">
+          <ButtonLink to="/staff?tab=organizations" size="sm" className="ml-2">
             Go to organizations
           </ButtonLink>
         </Notice>
@@ -170,7 +170,7 @@ export default function ContractorFormPage() {
       body.status = form.status;
       body.statusReason = form.statusReason.trim();
     }
-    if (Object.keys(body).length === 0) return navigate(`/contractors/people/${editId}`);
+    if (Object.keys(body).length === 0) return navigate(`/staff/${editId}`);
     save.mutate(body);
   };
 
@@ -179,7 +179,7 @@ export default function ContractorFormPage() {
   return (
     <>
       <PageHeader
-        back={{ to: editId ? `/contractors/people/${editId}` : '/contractors', label: editId ? 'Back to record' : 'Contractors' }}
+        back={{ to: editId ? `/staff/${editId}` : '/staff', label: editId ? 'Back to record' : 'Staff & vendors' }}
         title={editId ? 'Edit contractor record' : 'Add contractor, vendor or service person'}
         subtitle="Access is valid only within the validity period, at the authorized location, on permitted days and hours. Use fictional data in this demonstration."
       />
@@ -214,7 +214,7 @@ export default function ContractorFormPage() {
             <Input label="Assignment / service purpose" required containerClassName="sm:col-span-2" value={form.purpose} onChange={upd('purpose')} error={errors.purpose} />
             <Input label="Sponsoring department" required value={form.sponsoringDepartment} onChange={upd('sponsoringDepartment')} error={errors.sponsoringDepartment} />
             <Select
-              label="Sponsoring officer (optional)"
+              label="Sponsor (optional)"
               value={form.sponsorUserId}
               onChange={upd('sponsorUserId')}
               placeholder="None"

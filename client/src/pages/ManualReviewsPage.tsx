@@ -8,6 +8,7 @@ import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
 import { fmtDateTime, fmtRelative } from '../lib/format';
 import type { Row } from '../lib/types';
+import { recordPath } from '../lib/paths';
 import { MANUAL_REVIEW_INFO, MANUAL_REVIEW_STATUSES, REGISTER_CATEGORY_LABEL, type ManualReviewStatus, type ResultCode, type SubjectType } from '../../../shared/constants';
 import { useAction } from '../components/toast';
 import { Button, Card, EmptyState, ErrorState, Modal, Notice, PageHeader, Pagination, Spinner, Tabs, Textarea, Pill } from '../components/ui';
@@ -16,16 +17,7 @@ import { EventTypeBadge, ResultBadge, ReviewStatusBadge } from '../components/st
 const DEFAULTS = { status: 'PENDING', locationId: '' };
 
 function subjectLink(type: SubjectType | null, id: number | null): string | null {
-  if (!type || !id) return null;
-  const map: Record<SubjectType, string> = {
-    PERSONNEL: `/personnel/${id}`,
-    VISITOR: `/visitors/${id}`,
-    CONTRACTOR: `/contractors/people/${id}`,
-    TEMPORARY: `/temporary-access/${id}`,
-    DELIVERY: `/deliveries/${id}`,
-    VEHICLE: `/vehicles/${id}`,
-  };
-  return map[type];
+  return recordPath(type, id);
 }
 
 export default function ManualReviewsPage() {

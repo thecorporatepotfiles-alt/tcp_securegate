@@ -7,6 +7,8 @@
  *  - signs in through the demo role selector,
  *  - opens every major screen at desktop (1440), tablet (820) and mobile (390) widths,
  *    failing on page errors, console errors or horizontal overflow,
+ *  - checks that the old paths (/personnel, /contractors, /temporary-access) redirect to the new ones,
+ *  - signs in as a resident host, who must land on My home and see only their own unit's screens,
  *  - clicks through the gate flow: simulated QR scan → verify → record entry,
  *  - reloads to confirm database-backed changes persist.
  * Screenshots are written to ./screenshots (git-ignored).
@@ -36,25 +38,43 @@ const VIEWPORTS = [
   { name: 'mobile', width: 390, height: 844 },
 ];
 const ADMIN_PAGES = [
-  '/dashboard', '/presence', '/register', '/waiting-list', '/visitors', '/visitors/new', '/approvals', '/personnel', '/personnel/new',
-  '/credentials', '/contractors', '/temporary-access', '/vehicles', '/deliveries', '/alerts', '/manual-reviews', '/exceptions',
+  '/dashboard', '/presence', '/register', '/waiting-list', '/visitors', '/visitors/new', '/approvals', '/units', '/units/new', '/people', '/people/new',
+  '/credentials', '/staff', '/staff/new', '/temporary-passes', '/temporary-passes/new', '/vehicles', '/vehicles/new', '/deliveries', '/deliveries/new',
+  '/alerts', '/manual-reviews', '/exceptions', '/exceptions/new',
   '/handover', '/reports', '/reports/daily-movement', '/audit', '/notifications', '/account',
   '/admin/users', '/admin/roles', '/admin/locations', '/admin/settings', '/admin/system',
 ];
 
+// [API list, client route, suffix]. A list the server does not offer (e.g. /units on an older server) is skipped.
 const DETAIL_SOURCES = [
-  ['/personnel?pageSize=1', '/personnel'],
+  ['/units?pageSize=1', '/units'],
+  ['/personnel?pageSize=1', '/people'],
   ['/credentials?pageSize=1', '/credentials'],
   ['/visits?pageSize=1&status=APPROVED', '/visitors'],
-  ['/contractors?pageSize=1', '/contractors/people'],
-  ['/temporary-access?pageSize=1', '/temporary-access'],
+  ['/contractors?pageSize=1', '/staff'],
+  ['/temporary-access?pageSize=1', '/temporary-passes'],
   ['/vehicles?pageSize=1', '/vehicles'],
   ['/deliveries?pageSize=1', '/deliveries'],
   ['/alerts?pageSize=1', '/alerts'],
   ['/exceptions?pageSize=1', '/exceptions'],
   ['/events?pageSize=1', '/events'],
-  ['/personnel?pageSize=1', '/personnel', '/edit'],
+  ['/personnel?pageSize=1', '/people', '/edit'],
 ];
+
+// Old paths keep working (bookmarks, server-generated links): [old, expected new path].
+const LEGACY_REDIRECTS = [
+  ['/personnel', '/people'],
+  ['/personnel/new', '/people/new'],
+  ['/contractors', '/staff'],
+  ['/contractors/new', '/staff/new'],
+  ['/temporary-access', '/temporary-passes'],
+];
+
+// A resident host (flat A-1204) lands on My home and sees only their own unit's screens.
+const HOST_ROLE_BUTTON = /Resident \/ Employee \(Host\)/;
+const HOST_PAGES = ['/home', '/visitors', '/visitors/new', '/deliveries', '/notifications', '/account'];
+// Site-wide screens a host must not get: each shows the "not authorized" page.
+const HOST_DENIED = ['/presence', '/register', '/dashboard', '/people', '/units'];
 
 async function waitForServer() {
   for (let i = 0; i < 60; i++) {
@@ -70,7 +90,7 @@ async function waitForServer() {
 }
 
 async function main() {
-  if (!fs.existsSync('dist/server/index.js') || !fs.existsSync('dist/client/index.html')) {
+  if (!fs.existsSync('dist/server/index.js') || !fs.existsSync(path.join(process.env.CLIENT_DIR ?? 'dist/client', 'index.html'))) {
     console.error('Build first: npm run build');
     process.exit(2);
   }
@@ -116,12 +136,55 @@ async function main() {
         const h1 = await page.locator('h1').first().isVisible().catch(() => false);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         if (!h1) failures.push(`${vp.name} ${route}: no page heading`);
+        if (await page.getByText('Could not load this view').first().isVisible().catch(() => false)) failures.push(`${vp.name} ${route}: the page shows a load error`);
         if (overflow > 1) failures.push(`${vp.name} ${route}: horizontal overflow ${overflow}px`);
         if (errors.length) failures.push(`${vp.name} ${route}: ${errors.join(' | ')}`);
         await page.screenshot({ path: path.join(OUT, `${vp.name}${route.replace(/\//g, '_')}.png`) });
         checked++;
       }
+
+      for (const [from, to] of LEGACY_REDIRECTS) {
+        await page.goto(`${BASE}${from}`);
+        await page.waitForURL((u) => u.pathname === to, { timeout: 5000 }).catch(() => undefined);
+        const at = new URL(page.url()).pathname;
+        if (at !== to) failures.push(`${vp.name} ${from}: expected a redirect to ${to}, got ${at}`);
+        checked++;
+      }
       await ctx.close();
+
+      // Host account (resident of A-1204), signed in through the role selector.
+      const hctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+      const hpage = await hctx.newPage();
+      const herrors = [];
+      hpage.on('pageerror', (e) => herrors.push(`pageerror: ${e.message}`));
+      hpage.on('console', (m) => m.type() === 'error' && !/status of 40[134]/.test(m.text()) && herrors.push(`console: ${m.text()}`));
+      await hpage.goto(`${BASE}/login`);
+      await hpage.getByRole('button', { name: HOST_ROLE_BUTTON }).first().click();
+      await hpage.waitForURL(/\/home$/, { timeout: 15000 }).catch(() => failures.push(`${vp.name} host: did not land on /home after sign-in (at ${hpage.url()})`));
+      checked++;
+      for (const route of HOST_PAGES) {
+        herrors.length = 0;
+        await hpage.goto(`${BASE}${route}`);
+        await hpage.waitForLoadState('networkidle').catch(() => undefined);
+        await hpage.waitForTimeout(300);
+        const h1 = await hpage.locator('h1').first().isVisible().catch(() => false);
+        const overflow = await hpage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (!h1) failures.push(`${vp.name} host ${route}: no page heading`);
+        if (await hpage.getByText('Could not load this view').first().isVisible().catch(() => false)) failures.push(`${vp.name} host ${route}: the page shows a load error`);
+        if (overflow > 1) failures.push(`${vp.name} host ${route}: horizontal overflow ${overflow}px`);
+        if (herrors.length) failures.push(`${vp.name} host ${route}: ${herrors.join(' | ')}`);
+        if (route === '/home' && !(await hpage.getByText('A-1204').first().isVisible().catch(() => false))) failures.push(`${vp.name} host /home: unit A-1204 not shown`);
+        await hpage.screenshot({ path: path.join(OUT, `${vp.name}_host${route.replace(/\//g, '_')}.png`) });
+        checked++;
+      }
+      for (const route of HOST_DENIED) {
+        await hpage.goto(`${BASE}${route}`);
+        await hpage.waitForLoadState('networkidle').catch(() => undefined);
+        const denied = await hpage.getByText('You are not authorized to view this page').first().isVisible().catch(() => false);
+        if (!denied) failures.push(`${vp.name} host ${route}: expected the not-authorized page`);
+        checked++;
+      }
+      await hctx.close();
     }
 
     // Gate flow as a guard on a tablet-sized screen.
@@ -129,7 +192,7 @@ async function main() {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.request.post(`${BASE}/api/auth/demo-login`, { data: { username: 'alpha.guard' }, headers: { 'X-SG-Request': '1' } });
+    await page.request.post(`${BASE}/api/auth/demo-login`, { data: { username: 'gm.guard' }, headers: { 'X-SG-Request': '1' } });
     await page.goto(`${BASE}/gate`);
     await page.getByRole('link', { name: /Scan Visitor QR/ }).click();
     await page.getByRole('button', { name: /Visitor pass —/ }).first().click();

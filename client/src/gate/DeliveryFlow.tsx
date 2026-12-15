@@ -21,7 +21,7 @@ export function DeliveryFlow() {
     <>
       <ScreenHeader title="Deliveries" subtitle="Register arrivals, record courier entry and departure." />
       <GateNote tone="gold">
-        Authorization to proceed is <strong className="text-white">not</strong> proof of inspection or acceptance. Package handling and any inspection follow the establishment's approved procedures.
+        Authorization to proceed is <strong className="text-white">not</strong> proof of inspection or acceptance. Package handling and any inspection follow the site's approved procedures.
       </GateNote>
       <div className="my-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-forest-900 p-1.5" role="tablist">
         {(

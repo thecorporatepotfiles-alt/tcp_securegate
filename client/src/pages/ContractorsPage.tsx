@@ -149,7 +149,7 @@ export default function ContractorsPage() {
   return (
     <>
       <PageHeader
-        title="Contractors, vendors & service personnel"
+        title="Staff & vendors"
         subtitle="Recurring access for approved organizations — validity periods, permitted hours and visit history. Expired, cancelled or inactive access is rejected at the gate."
         actions={
           canManage && (
@@ -157,7 +157,7 @@ export default function ContractorsPage() {
               <Button icon={<Building2 className="size-4" />} onClick={() => setCompanyModal({ open: true, company: null })}>
                 Add organization
               </Button>
-              <ButtonLink to="/contractors/new" variant="primary" icon={<Plus className="size-4" />}>
+              <ButtonLink to="/staff/new" variant="primary" icon={<Plus className="size-4" />}>
                 Add person
               </ButtonLink>
             </>
@@ -231,7 +231,7 @@ export default function ContractorsPage() {
                   loading={people.isFetching && !people.data}
                   rows={people.data?.items ?? []}
                   rowKey={(r) => r.id}
-                  rowHref={(r) => `/contractors/people/${r.id}`}
+                  rowHref={(r) => `/staff/${r.id}`}
                   sort={{ key: values.sort, dir: values.dir as 'asc' | 'desc' }}
                   onSort={(sort, dir) => set({ sort, dir })}
                   empty={
@@ -239,7 +239,7 @@ export default function ContractorsPage() {
                       icon={<HardHat className="size-5" />}
                       title="No contractors match these filters"
                       description={canManage ? 'Clear the filters, or add a person under an approved organization.' : 'Clear the search or filters.'}
-                      action={canManage ? <ButtonLink to="/contractors/new">Add person</ButtonLink> : undefined}
+                      action={canManage ? <ButtonLink to="/staff/new">Add person</ButtonLink> : undefined}
                     />
                   }
                   columns={[

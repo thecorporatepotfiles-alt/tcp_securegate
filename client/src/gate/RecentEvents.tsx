@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
-import { fmtTime, fmtDate } from '../lib/format';
+import { fmtTime, fmtDate, titleCase } from '../lib/format';
 import type { Row } from '../lib/types';
-import { REGISTER_CATEGORY_LABEL, type RegisterCategory } from '../../../shared/constants';
+import { GATE_MODE_LABEL, REGISTER_CATEGORY_LABEL, type GateMode, type RegisterCategory } from '../../../shared/constants';
 import { ResultBadge } from '../components/status';
 import { cx } from '../components/ui';
 import { useGateId } from './GateContext';
+import { MODES } from './modes';
 import { EmptyGate, GateError, GateSpinner, ScreenHeader, SectionTitle } from './gateUi';
 
 export function RecentEvents() {
@@ -66,7 +67,7 @@ export function RecentEvents() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <ResultBadge result={a.result} />
-                        <span className="text-xs text-forest-200/60">{a.mode.toLowerCase()}</span>
+                        <span className="text-xs text-forest-200/60">{MODES[a.mode as GateMode]?.short ?? GATE_MODE_LABEL[a.mode as GateMode] ?? titleCase(a.mode)}</span>
                       </div>
                       <div className="mt-0.5 truncate text-sm text-white">{a.subjectName ?? <span className="font-mono text-forest-200/70">{a.inputDisplay}</span>}</div>
                       <div className="text-xs text-forest-200/60">

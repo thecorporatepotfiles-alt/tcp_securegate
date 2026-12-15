@@ -39,7 +39,8 @@ export default function AccountPage() {
               { label: 'Role', value: me.user.roleName },
               { label: 'Designation', value: me.user.designation },
               { label: 'Department', value: me.user.department },
-              { label: 'Authorized locations', value: <span className="flex flex-wrap gap-1">{me.locations.map((l) => <Pill key={l.id}>{l.name}</Pill>)}</span> },
+              { label: 'Unit', value: me.user.unitCode, hidden: !me.user.unitCode },
+              { label: me.locations.length === 1 ? 'Site' : 'Sites', value: <span className="flex flex-wrap gap-1">{me.locations.map((l) => <Pill key={l.id}>{l.name}</Pill>)}</span> },
             ]}
           />
           <div className="mt-5">

@@ -7,7 +7,7 @@ import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { titleCase } from '../lib/format';
 import type { Row } from '../lib/types';
-import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES } from '../../../shared/constants';
+import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES, VEHICLE_OWNER_TYPE_LABEL } from '../../../shared/constants';
 import { useAction } from '../components/toast';
 import { Button, Card, Checkbox, ErrorState, Field, Input, Notice, PageHeader, Select, Spinner, Textarea } from '../components/ui';
 import { LookupPicker } from '../components/ops/LookupPicker';
@@ -137,21 +137,21 @@ export default function VehicleFormPage() {
                 setForm((f) => ({ ...f, ownerType: e.target.value }));
                 setErrors((x) => ({ ...x, owner: '' }));
               }}
-              options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: titleCase(o) }))}
+              options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: VEHICLE_OWNER_TYPE_LABEL[o] }))}
             />
             {form.ownerType === 'PERSONNEL' ? (
               <LookupPicker
-                label="Personnel record"
+                label="Resident or employee"
                 required
                 endpoint="/lookups/personnel"
                 value={personnel}
                 onChange={setPersonnel}
                 error={errors.owner}
-                render={(r) => ({ title: r.name, subtitle: [r.serviceNumber, r.unit].filter(Boolean).join(' · ') })}
+                render={(r) => ({ title: r.name, subtitle: [r.memberCode, r.unitCode ?? r.department].filter(Boolean).join(' · ') })}
               />
             ) : form.ownerType === 'CONTRACTOR' ? (
               <LookupPicker
-                label="Contractor"
+                label="Staff member or vendor"
                 required
                 endpoint="/lookups/contractors"
                 value={contractor}

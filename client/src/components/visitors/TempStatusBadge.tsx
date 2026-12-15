@@ -13,4 +13,4 @@ export function TempStatusBadge({ status }: { status: string }) {
   return <Badge tone={i.tone}>{i.label}</Badge>;
 }
 
-export const HOLDER_LABEL: Record<string, string> = { PERSONNEL: 'Personnel', CONTRACTOR: 'Contractor', INDIVIDUAL: 'Individual' };
+export const HOLDER_LABEL: Record<string, string> = { PERSONNEL: 'Resident / employee / staff', CONTRACTOR: 'Staff & vendors', INDIVIDUAL: 'Individual' };

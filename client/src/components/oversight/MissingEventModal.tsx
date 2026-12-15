@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type Page } from '../../lib/api';
 import { serverCopy } from '../../lib/edition';
 import { useLocationScope } from '../../lib/location';
-import { fmtDateTime, nowLocalTime, todayLocal, zonedIso, timezone } from '../../lib/format';
+import { fmtDateTime, nowLocalTime, subjectRefText, subjectTypeLabel, todayLocal, zonedIso, timezone } from '../../lib/format';
 import type { Row } from '../../lib/types';
 import type { SubjectType } from '../../../../shared/constants';
 import { useAction } from '../toast';
@@ -119,8 +119,8 @@ export function MissingEventModal({
             <div className="min-w-0">
               <div className="text-sm font-medium text-ink">{subject.name}</div>
               <div className="text-xs text-ink-3">
-                {subject.type.charAt(0) + subject.type.slice(1).toLowerCase()}
-                {subject.reference ? ` · ${subject.reference}` : ''}
+                {subjectTypeLabel(subject.type)}
+                {subject.reference ? ` · ${subjectRefText(subject.type, subject.reference) ?? subject.reference}` : ''}
               </div>
             </div>
             {!initialSubject && (
@@ -184,7 +184,7 @@ export function MissingEventModal({
             hint={serverCopy('Stored as the reported time; the record time is set by the server.', 'Stored as the reported time; the record time is set when the correction is saved.')}
           />
         </div>
-        <Textarea label="Reason for correction" required rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Exit not recorded during register changeover; confirmed with duty NCO" />
+        <Textarea label="Reason for correction" required rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Exit not recorded during shift changeover; confirmed with the shift supervisor" />
         <Notice tone="info">The correction appears in the register as a separate entry marked “Correction entry”. Nothing is deleted or overwritten.</Notice>
       </div>
     </Modal>

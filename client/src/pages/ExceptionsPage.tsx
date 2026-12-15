@@ -26,8 +26,8 @@ export default function ExceptionsPage() {
   return (
     <>
       <PageHeader
-        title="Administrative exceptions"
-        subtitle="Record discrepancies, missing exits and other administrative matters through Open → Under Review → Resolved. History is never deleted."
+        title="Exceptions"
+        subtitle="Register discrepancies, missing exits and other site office matters, tracked through Open → Under Review → Resolved. History is never deleted."
         actions={can('exceptions.manage') && <ButtonLink to="/exceptions/new" variant="primary" icon={<Plus className="size-4" />}>New exception</ButtonLink>}
       />
       <Tabs
@@ -85,7 +85,7 @@ export default function ExceptionsPage() {
                 },
                 { key: 'category', header: 'Category', sortKey: 'category', hideBelow: 'md', render: (r) => EXCEPTION_CATEGORY_LABEL[r.category as ExceptionCategory] ?? titleCase(r.category) },
                 { key: 'responsible', header: 'Responsible', hideBelow: 'lg', render: (r) => r.responsibleUserName ?? (r.responsibleRole ? ROLE_INFO[r.responsibleRole as RoleCode]?.name : '—') },
-                { key: 'location', header: 'Location', hideBelow: 'lg', render: (r) => r.locationName },
+                { key: 'location', header: 'Site', hideBelow: 'lg', render: (r) => r.locationName },
                 { key: 'createdAt', header: 'Created', sortKey: 'createdAt', hideBelow: 'sm', render: (r) => <span className="whitespace-nowrap" title={fmtDateTime(r.createdAt)}>{fmtRelative(r.createdAt)}</span> },
                 { key: 'status', header: 'Status', sortKey: 'status', render: (r) => <ExceptionStatusBadge status={r.status} /> },
               ]}

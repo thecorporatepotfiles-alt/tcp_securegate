@@ -4,8 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Pencil, Power } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fmtDate, fmtDateTime } from '../lib/format';
-import type { Row } from '../lib/types';
+import { fmtDate, fmtDateTime, personTypeLabel, sameText } from '../lib/format';
+import type { PersonDetail } from '../lib/types';
+import { paths } from '../lib/paths';
 import { useAction } from '../components/toast';
 import { Avatar, Button, ButtonLink, Card, CardHeader, ErrorState, KeyValue, Modal, Notice, PageHeader, Pill, Spinner, Textarea } from '../components/ui';
 import { PersonStatusBadge, PresenceBadge } from '../components/status';
@@ -16,7 +17,7 @@ export default function PersonnelDetailPage() {
   const id = Number(useParams().id);
   const { can } = useAuth();
   const key = ['personnel', 'detail', id];
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<Row>(`/personnel/${id}`) });
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<PersonDetail>(`/personnel/${id}`) });
   const [statusOpen, setStatusOpen] = useState(false);
   const [reason, setReason] = useState('');
   const toggle = useAction((v: { status: string; reason: string }) => api.post(`/personnel/${id}/status`, v), {
@@ -36,20 +37,20 @@ export default function PersonnelDetailPage() {
   return (
     <>
       <PageHeader
-        back={{ to: '/personnel', label: 'Personnel directory' }}
-        eyebrow="Personnel record"
+        back={{ to: paths.people, label: 'People' }}
+        eyebrow={personTypeLabel(p.personType)}
         title={
           <span className="flex flex-wrap items-center gap-3">
             <Avatar name={p.fullName} size={44} />
-            {[p.rank, p.fullName].filter(Boolean).join(' ')}
+            {p.fullName}
             <PersonStatusBadge status={p.status} />
           </span>
         }
-        subtitle={<span className="font-mono">{p.serviceNumber}</span>}
+        subtitle={<span className="font-mono">{p.memberCode}</span>}
         actions={
           p.canManage && (
             <>
-              <ButtonLink to={`/personnel/${id}/edit`} icon={<Pencil className="size-4" />}>
+              <ButtonLink to={paths.personEdit(id)} icon={<Pencil className="size-4" />}>
                 Edit
               </ButtonLink>
               <Button variant={p.status === 'ACTIVE' ? 'danger' : 'primary'} icon={<Power className="size-4" />} onClick={() => setStatusOpen(true)}>
@@ -69,16 +70,18 @@ export default function PersonnelDetailPage() {
           <CardHeader title="Record details" />
           <KeyValue
             items={[
-              { label: 'Rank', value: p.rank },
-              { label: 'Designation', value: p.designation },
-              { label: 'Unit', value: p.unit },
-              { label: 'Department', value: p.department },
-              { label: 'Assigned location', value: p.locationName },
+              { label: 'Type', value: personTypeLabel(p.personType) },
+              { label: 'Member ID', value: <span className="font-mono">{p.memberCode}</span> },
+              { label: 'Unit', value: p.unitCode ? [p.unitCode, p.unitOccupant].filter(Boolean).join(' · ') : null, hidden: !p.unitCode },
+              { label: p.personType === 'SITE_STAFF' ? 'Role' : 'Relationship', value: p.relationship, hidden: !p.relationship || sameText(p.relationship, personTypeLabel(p.personType)) },
+              { label: 'Designation', value: p.designation, hidden: !p.designation },
+              { label: 'Team', value: p.department, hidden: !p.department },
+              { label: 'Site', value: p.locationName },
               {
-                label: 'Authorized locations',
+                label: 'Sites with access',
                 value: (
                   <span className="flex flex-wrap gap-1">
-                    {p.authorizedLocations.map((l: Row) => (
+                    {(p.authorizedLocations ?? []).map((l) => (
                       <Pill key={l.id}>{l.name}</Pill>
                     ))}
                   </span>
@@ -106,13 +109,13 @@ export default function PersonnelDetailPage() {
       </div>
       {can('credentials.view') && (
         <Card className="mt-5">
-          <CardHeader title="Credentials" subtitle="Simulated RFID/NFC credentials. Blocked, lost or inactive credentials are rejected at the gate." />
+          <CardHeader title="Access cards and tags" subtitle="Simulated RFID/NFC cards and tags. Blocked, lost or inactive cards are rejected at the gate." />
           <CredentialPanel credentials={p.credentials} holderType="PERSONNEL" holderId={id} canManage={can('credentials.manage') && p.canManage} invalidate={[key]} />
         </Card>
       )}
       <Card className="mt-5" padded={false}>
         <div className="p-5 pb-0">
-          <CardHeader title="Entry–exit history" subtitle="Most recent 100 movements in your authorized locations" />
+          <CardHeader title="Entry–exit history" subtitle="Most recent 100 movements at your sites" />
         </div>
         <MovementTable events={p.events} />
       </Card>
@@ -120,8 +123,8 @@ export default function PersonnelDetailPage() {
       <Modal
         open={statusOpen}
         onClose={() => setStatusOpen(false)}
-        title={nextStatus === 'INACTIVE' ? 'Deactivate personnel record' : 'Activate personnel record'}
-        description={`${p.fullName} · ${p.serviceNumber}`}
+        title={nextStatus === 'INACTIVE' ? 'Deactivate this record' : 'Activate this record'}
+        description={`${p.fullName} · ${p.memberCode}`}
         footer={
           <>
             <Button onClick={() => setStatusOpen(false)}>Cancel</Button>
@@ -131,7 +134,7 @@ export default function PersonnelDetailPage() {
           </>
         }
       >
-        {nextStatus === 'INACTIVE' && <Notice tone="warning" className="mb-4">Subsequent verification of this person's credentials will be rejected.</Notice>}
+        {nextStatus === 'INACTIVE' && <Notice tone="warning" className="mb-4">Gate checks of this person's access cards will be rejected from now on.</Notice>}
         <Textarea label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Recorded in the audit trail" />
       </Modal>
     </>

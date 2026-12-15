@@ -6,7 +6,7 @@ import { Field, cx } from '../ui';
 
 /**
  * Typeahead backed by a /lookups endpoint. Minimum two characters; results
- * are scoped server-side to the user's authorized locations.
+ * are scoped server-side to the user's sites.
  */
 export function LookupSearch<T extends { id: number }>({
   label,
@@ -93,7 +93,7 @@ export function LookupSearch<T extends { id: number }>({
         {open && debounced.length >= 2 && !q.isFetching && (
           <ul className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-[var(--shadow-pop)]" role="listbox">
             {items.length === 0 ? (
-              <li className="px-3 py-3 text-sm text-ink-3">No matches in your authorized locations.</li>
+              <li className="px-3 py-3 text-sm text-ink-3">No matches at your sites.</li>
             ) : (
               items.map((item) => (
                 <li key={item.id}>

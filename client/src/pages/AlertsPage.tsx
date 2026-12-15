@@ -53,22 +53,31 @@ export default function AlertsPage() {
               onSort={(sort, dir) => set({ sort, dir })}
               empty={<EmptyState icon={<ShieldAlert className="size-5" />} title="No alerts match" description="Nothing needs attention for these filters. Alerts appear when verification fails or a rule is breached." />}
               columns={[
-                { key: 'severity', header: 'Severity', sortKey: 'severity', render: (r) => <SeverityBadge severity={r.severity} /> },
+                { key: 'severity', header: 'Severity', sortKey: 'severity', hideBelow: 'sm', render: (r) => <SeverityBadge severity={r.severity} /> },
                 {
                   key: 'title',
                   header: 'Alert',
                   sortKey: 'type',
-                  render: (r) => (
-                    <div className="min-w-0 max-w-xl">
-                      <div className="font-medium">{r.title}</div>
-                      <div className="line-clamp-1 text-xs text-ink-3">{r.description}</div>
-                      <div className="mt-0.5 text-[11px] text-ink-3">
-                        <span className="font-mono">{r.reference}</span> · {ALERT_TYPE_INFO[r.type as AlertType]?.label ?? r.type}
+                  render: (r) => {
+                    const typeLabel = ALERT_TYPE_INFO[r.type as AlertType]?.label ?? r.type;
+                    return (
+                      <div className="min-w-0 max-w-xl">
+                        {/* Phones: the severity and site columns are hidden, so they ride along in the cell. */}
+                        <div className="mb-1 sm:hidden">
+                          <SeverityBadge severity={r.severity} />
+                        </div>
+                        <div className="font-medium">{r.title}</div>
+                        <div className="line-clamp-1 text-xs text-ink-3">{r.description}</div>
+                        <div className="mt-0.5 text-[11px] text-ink-3">
+                          <span className="font-mono">{r.reference}</span>
+                          {typeLabel !== r.title && ` · ${typeLabel}`}
+                          {r.locationName && <span className="lg:hidden"> · {r.locationName}</span>}
+                        </div>
                       </div>
-                    </div>
-                  ),
+                    );
+                  },
                 },
-                { key: 'where', header: 'Location / gate', hideBelow: 'lg', render: (r) => <div><div>{r.locationName ?? '—'}</div><div className="text-xs text-ink-3">{r.gateName ?? ''}</div></div> },
+                { key: 'where', header: 'Site / gate', hideBelow: 'lg', render: (r) => <div><div>{r.locationName ?? '—'}</div><div className="text-xs text-ink-3">{r.gateName ?? ''}</div></div> },
                 { key: 'count', header: 'Occurrences', hideBelow: 'md', align: 'right', render: (r) => <span className="tabular-nums">{r.occurrenceCount}</span> },
                 { key: 'lastSeen', header: 'Last seen', sortKey: 'lastSeenAt', hideBelow: 'sm', render: (r) => <span className="whitespace-nowrap" title={fmtDateTime(r.lastSeenAt)}>{fmtRelative(r.lastSeenAt)}</span> },
                 { key: 'status', header: 'Status', sortKey: 'status', render: (r) => <AlertStatusBadge status={r.status} /> },

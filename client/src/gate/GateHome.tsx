@@ -94,7 +94,7 @@ export function GateHome() {
   const pending = (reviews.data?.items ?? []).filter((r) => r.status === 'PENDING');
 
   const tiles: Tile[] = [
-    { to: '/gate/verify/personnel', title: 'Verify Personnel', hint: 'Card / mock reader', icon: BadgeCheck, primary: true },
+    { to: '/gate/verify/personnel', title: 'Verify Resident / Staff', hint: 'Access card / mock reader', icon: BadgeCheck, primary: true },
     { to: '/gate/verify/visitor', title: 'Scan Visitor QR', hint: 'Pass QR or visit reference', icon: QrCode, primary: true },
     { to: '/gate/record/ENTRY', title: 'Record Entry', hint: 'Choose type, verify, record', icon: ArrowDownLeft },
     { to: '/gate/record/EXIT', title: 'Record Exit', hint: 'Choose type, verify, record', icon: ArrowUpRight },
@@ -145,11 +145,11 @@ export function GateHome() {
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
             {[
-              ['Personnel', inside.PERSONNEL ?? 0],
+              ['Residents & staff', inside.PERSONNEL ?? 0],
               ['Visitors', inside.VISITOR ?? 0],
               ['Contractors', contractorsInside],
               ['Temporary', inside.TEMPORARY ?? 0],
-              ['Delivery staff', inside.DELIVERY ?? 0],
+              ['Couriers', inside.DELIVERY ?? 0],
               ['Vehicles', inside.VEHICLE ?? 0],
               ['Gate events today', c?.eventsToday ?? 0],
               ['Failed checks today', c?.failuresToday ?? 0],
