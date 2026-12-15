@@ -1,5 +1,12 @@
 import type { DB } from '../db/connection.js';
-import type { RegisterCategory, SubjectType } from '../../../shared/constants.js';
+import { DEFAULT_VEHICLE_CATEGORIES, VEHICLE_OWNER_TYPE_LABEL, type RegisterCategory, type SubjectType } from '../../../shared/constants.js';
+
+const sqlText = (v: string) => `'${v.replace(/'/g, "''")}'`;
+/** Readable labels for codes that stand in for a missing name (registers, reports and CSV exports show these). */
+const ownerTypeLabelSql = (col: string) =>
+  `CASE ${col} ${Object.entries(VEHICLE_OWNER_TYPE_LABEL).map(([k, v]) => `WHEN ${sqlText(k)} THEN ${sqlText(v)}`).join(' ')} ELSE ${col} END`;
+const vehicleCategoryLabelSql = (col: string) =>
+  `CASE ${col} ${DEFAULT_VEHICLE_CATEGORIES.map((c) => `WHEN ${sqlText(c.code)} THEN ${sqlText(c.label)}`).join(' ')} ELSE ${col} END`;
 
 /** SQL expressions that describe a movement subject (used by registers, presence & reports). */
 export function subjectNameSql(a: string): string {
@@ -20,7 +27,7 @@ export function subjectRefSql(a: string): string {
     WHEN 'CONTRACTOR' THEN (SELECT c.reference FROM contractors c WHERE c.id = ${a}.subject_id)
     WHEN 'TEMPORARY' THEN (SELECT t.reference FROM temporary_access t WHERE t.id = ${a}.subject_id)
     WHEN 'DELIVERY' THEN (SELECT d.reference FROM deliveries d WHERE d.id = ${a}.subject_id)
-    WHEN 'VEHICLE' THEN (SELECT COALESCE(v.make_model, v.category) FROM vehicles v WHERE v.id = ${a}.subject_id)
+    WHEN 'VEHICLE' THEN (SELECT COALESCE(v.make_model, ${vehicleCategoryLabelSql('v.category')}) FROM vehicles v WHERE v.id = ${a}.subject_id)
   END`;
 }
 
@@ -32,7 +39,7 @@ export function subjectOrgSql(a: string): string {
     WHEN 'CONTRACTOR' THEN (SELECT cc.name FROM contractors c JOIN contractor_companies cc ON cc.id = c.company_id WHERE c.id = ${a}.subject_id)
     WHEN 'TEMPORARY' THEN (SELECT t.holder_organization FROM temporary_access t WHERE t.id = ${a}.subject_id)
     WHEN 'DELIVERY' THEN (SELECT d.company FROM deliveries d WHERE d.id = ${a}.subject_id)
-    WHEN 'VEHICLE' THEN (SELECT COALESCE(v.owner_name, v.owner_type) FROM vehicles v WHERE v.id = ${a}.subject_id)
+    WHEN 'VEHICLE' THEN (SELECT COALESCE(v.owner_name, ${ownerTypeLabelSql('v.owner_type')}) FROM vehicles v WHERE v.id = ${a}.subject_id)
   END`;
 }
 
@@ -48,13 +55,13 @@ export function baseCategory(db: DB, type: SubjectType, id: number): RegisterCat
 export function subjectLink(type: SubjectType, id: number): string {
   switch (type) {
     case 'PERSONNEL':
-      return `/personnel/${id}`;
+      return `/people/${id}`;
     case 'VISITOR':
       return `/visitors/${id}`;
     case 'CONTRACTOR':
-      return `/contractors/people/${id}`;
+      return `/staff/${id}`;
     case 'TEMPORARY':
-      return `/temporary-access/${id}`;
+      return `/temporary-passes/${id}`;
     case 'DELIVERY':
       return `/deliveries/${id}`;
     case 'VEHICLE':

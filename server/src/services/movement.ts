@@ -874,7 +874,7 @@ function listPersonnelOutside(ctx: Ctx, ids: number[], q: z.infer<typeof presenc
        LEFT JOIN gates g ON g.id = pr.gate_id
        WHERE ${whereSql} ORDER BY pr.since IS NULL, pr.since DESC, p.full_name LIMIT ? OFFSET ?`,
     )
-    .all(...params, q.pageSize, (q.page - 1) * q.pageSize) as Record<string, any>[]).map((r) => ({ ...r, link: `/personnel/${r.subjectId}` }));
+    .all(...params, q.pageSize, (q.page - 1) * q.pageSize) as Record<string, any>[]).map((r) => ({ ...r, link: `/people/${r.subjectId}` }));
   return { items, total, page: q.page, pageSize: q.pageSize };
 }
 
