@@ -39,23 +39,25 @@ const VIEWPORTS = [
   { name: 'mobile', width: 390, height: 844 },
 ];
 const PAGES = [
-  '/dashboard', '/presence', '/register', '/waiting-list', '/visitors', '/visitors/new', '/approvals', '/personnel', '/personnel/new',
-  '/credentials', '/contractors', '/temporary-access', '/vehicles', '/deliveries', '/alerts', '/manual-reviews', '/exceptions',
+  '/dashboard', '/presence', '/register', '/waiting-list', '/visitors', '/visitors/new', '/approvals', '/units', '/units/new', '/people', '/people/new',
+  '/credentials', '/staff', '/staff/new', '/temporary-passes', '/temporary-passes/new', '/vehicles', '/vehicles/new', '/deliveries', '/deliveries/new',
+  '/alerts', '/manual-reviews', '/exceptions', '/exceptions/new',
   '/handover', '/reports', '/reports/daily-movement', '/audit', '/notifications', '/account',
   '/admin/users', '/admin/roles', '/admin/locations', '/admin/settings', '/admin/system',
 ];
 const DETAIL_SOURCES = [
-  ['/personnel?pageSize=1', '/personnel'],
+  ['/units?pageSize=1', '/units'],
+  ['/personnel?pageSize=1', '/people'],
   ['/credentials?pageSize=1', '/credentials'],
   ['/visits?pageSize=1&status=APPROVED', '/visitors'],
-  ['/contractors?pageSize=1', '/contractors/people'],
-  ['/temporary-access?pageSize=1', '/temporary-access'],
+  ['/contractors?pageSize=1', '/staff'],
+  ['/temporary-access?pageSize=1', '/temporary-passes'],
   ['/vehicles?pageSize=1', '/vehicles'],
   ['/deliveries?pageSize=1', '/deliveries'],
   ['/alerts?pageSize=1', '/alerts'],
   ['/exceptions?pageSize=1', '/exceptions'],
   ['/events?pageSize=1', '/events'],
-  ['/personnel?pageSize=1', '/personnel', '/edit'],
+  ['/personnel?pageSize=1', '/people', '/edit'],
 ];
 
 const FILE = 'dist/browser/securegate.html';
