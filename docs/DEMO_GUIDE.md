@@ -2,10 +2,10 @@
 
 This script has two tracks:
 
-- **Track A: apartment complex** (about 12 minutes), for an owners' association committee or a society or estate manager. It uses *Green Meadows Residency (Demo)*.
-- **Track B: office complex** (about 7 minutes), for a facility manager of a business park. It uses *Orchid Business Park (Demo)* and the management office.
+- **Track A: apartment complex** (about 13 minutes), for an owners' association committee or a society or estate manager. It uses *Green Meadows Residency (Demo)*.
+- **Track B: office complex** (about 6 minutes), for a facility manager of a business park. It uses *Orchid Business Park (Demo)* and the management office.
 
-Each track stands on its own after step 0, and running both takes about 20 minutes. Steps describe actions in plain words; screen names may differ slightly from the wording here.
+Each track stands on its own after step 0. Running both takes about 20 minutes if the optional steps are kept short. Steps describe actions in plain words; screen names may differ slightly from the wording here.
 
 **Say at the start:** all data is synthetic and every verification is simulated. The banner shows this on every screen. Every demo account uses the synthetic password `SecureGate-Demo-2026`, and the sign-in page also offers one-click demo roles. Times are shown in the configured time zone (default IST).
 
@@ -49,21 +49,21 @@ Tip: use two browser windows. Use a desktop window for residents and management,
 3. Later the resident picks up the parcel. Mark it **collected** as the guard (or as the resident on My home). Who collected it, and when, is recorded.
 4. Mention the other two choices: **Allow to my door** (the courier is verified and enters) and **Decline**. A resident can also register an **expected delivery** in advance, which needs no further approval when it arrives.
 
-### A5. Daily help and resident privacy (2 min): `gm.a1204`
+### A5. Daily help and resident privacy (1 min): `gm.a1204`
 
 1. On My home for A-1204, show **today's daily help**: name, role, whether they are inside, and first entry and last exit times. Entries and exits of daily help notify the hosts of every flat they serve.
 2. Privacy: show that `gm.a1204` has no Who is inside, register or reports in the menu, and sees only A-1204's visitors, deliveries, daily help and vehicles.
-3. To prove it, open the B-0703 walk-in from A3 as `gm.manager` (or as `gm.guard`), copy the page address, and open it as `gm.a1204`. The result is *not found*: the server does not even confirm that the record exists.
+3. To prove it, open the B-0703 walk-in from A3 as `gm.manager` (or as `gm.b0703`), copy the page address, and open it as `gm.a1204`. The result is *not found*: the server does not even confirm that the record exists.
 4. Optional: sign in as **`gm.a1204b`** (the second host of A-1204). This account sees the same flat's items, and either host can answer a request.
 
 ### A6. The site manager's view (2 min): `gm.manager`
 
-1. Sign in as **`gm.manager`** and open **Who is inside**: live presence at Green Meadows by category (residents, visitors, daily help and vendors, deliveries, vehicles).
-2. Open the **register** and filter it by unit **B-0703** (or by block B). The walk-in's entry from A3 appears with its approval method. Open an event and **void** it with a reason. The original stays visible, struck through, the correction is audited, and Who is inside updates.
+1. Sign in as **`gm.manager`** and open **Who is inside**: live presence at Green Meadows by category (residents and staff, visitors, daily help, vendors and contractors, deliveries, vehicles).
+2. Open the **register** and filter it by unit **B-0703** (or by block B). The walk-in's entry from A3 appears. Open an event and **void** it with a reason. The original stays visible, struck through, the correction is audited, and Who is inside updates.
 3. Open unit **A-1204**: people and their relationship (owner, tenant, family member), host accounts, vehicles with parking slots, daily help serving the flat, and recent visits and deliveries.
 4. Open **Alerts**. The blocked-card attempt from A2 raised an alert. Acknowledge it, then resolve it with a note. Optionally record a **shift handover**.
 
-### A7. Committee and auditor (1–2 min): `auditor`
+### A7. Committee and auditor (1 min): `auditor`
 
 1. Sign in as **`auditor`** (committee member or auditor, read-only). Open **Reports**, pick a report such as visitor register or delivery activity for Green Meadows over the last 7 days, and **export the CSV**.
 2. Open the **audit trail**, filter by action (for example the intercom confirmation from A3), and **verify integrity**. The hash chain is intact.
@@ -73,24 +73,25 @@ Tip: use two browser windows. Use a desktop window for residents and management,
 
 ## Track B: office complex (Orchid Business Park)
 
-### B1. An employee invites a client with an ID check (3 min): `obp.host`, `obp.manager`, `obp.reception`
+### B1. An employee invites a client with an ID check (2 min): `obp.host`, `obp.manager`, `obp.reception`
 
 1. Sign in as **`obp.host`** (employee host, office B2-305). Invite a client for today and tick the option that an ID check is required before the pass. A site can also require the ID check for every visit through a workflow setting.
-2. The invite is approved, but **no pass exists until the ID check is recorded**. As **`obp.reception`** at Main Reception, enter the visit's reference: the reception screen shows that the ID check is pending and no pass has been issued.
+2. The invite is approved, but **no pass exists until the ID check is recorded**. As **`obp.reception`** at Main Reception, enter the visit's reference (shown on the host's visit page): the reception screen shows that the ID check is pending and no pass has been issued.
 3. Record the ID check with a short note. In the default role setup this permission belongs to the Site Manager, so sign in as **`obp.manager`** to record it. The System Administrator can grant it to other roles under roles and permissions. The prototype stores no ID-document number or image, only who recorded the check, when, and the note.
 4. As `obp.reception`, verify the client's pass and record the entry. Later, record the exit.
 
-### B2. Goods entry delivery (1–2 min): `obp.reception`, `obp.host`
+### B2. Goods entry delivery (1 min): `obp.reception`, `obp.host`
 
 1. As **`obp.reception`**, switch the gate to **Goods Entry** (guards can use any gate of their own site).
-2. Register a delivery for office **B2-305**, for example a large item, and register the goods vehicle with it. The vehicle's movement is recorded separately from the people inside.
+2. Register a delivery for office **B2-305**, for example a large item, and enter the goods vehicle's registration. The vehicle's movement is recorded separately from the people inside.
 3. As `obp.host`, allow it to proceed from My home. At Goods Entry, verify the delivery and record entry and, later, departure.
 
 ### B3. A vendor with permitted hours (1 min): `obp.manager`, `obp.reception`
 
 1. As **`obp.manager`**, open **Staff & vendors** and show a vendor (for example pest control or plumbing): the agency, the sponsoring unit or site office, the permitted days and hours, and the QR pass.
-2. As **`obp.reception`**, use the simulated scanner's sample for someone **outside permitted hours**. The result is *Outside permitted hours*. Refer it for manual review with a note.
-3. As `obp.manager`, approve the manual review with a note. Back at reception, the single approved movement can now be recorded, and it is marked as recorded after review. The *wrong site* sample, by contrast, shows a vendor who is not authorized at this site.
+2. As **`obp.reception`**, use the simulated scanner's sample for someone **outside permitted hours** (the samples are drawn from the guard's own site; if this gate has none, show it at Green Meadows as `gm.guard`). The result is *Outside permitted hours*. Refer it for manual review with a note.
+3. As `obp.manager` (or `gm.manager` for Green Meadows), approve the manual review with a note. Back at reception, the single approved movement can now be recorded, and it is marked as recorded after review.
+4. Also try the *wrong site* sample: a vendor registered at another site is shown as *Wrong site*.
 
 ### B4. The management office view (2 min): `mgmt.admin`
 
