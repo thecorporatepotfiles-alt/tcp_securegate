@@ -457,7 +457,7 @@ function assertCanDecide(ctx: Ctx, v: VisitRow) {
     throw forbidden('You cannot approve or decline a visit you registered yourself.');
   }
   if (ctx.db.prepare('SELECT 1 FROM visit_approvals WHERE visit_id = ?').get(v.id)) {
-    throw conflict('A decision has already been recorded for this request.', 'ALREADY_DECIDED');
+    throw conflict('A decision has already been recorded for this visit.', 'ALREADY_DECIDED');
   }
   if (!VISIT_AWAITING_AUTHORIZATION.includes(v.status)) {
     throw unprocessable(`The visit is ${VISIT_STATUS_INFO[v.status].label.toLowerCase()} and cannot be decided.`, 'INVALID_TRANSITION');

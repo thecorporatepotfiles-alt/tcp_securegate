@@ -14,16 +14,18 @@ const VEHICLE_SELECT = `SELECT v.id, v.registration_number AS registrationNumber
     v.make_model AS makeModel, v.colour, v.owner_type AS ownerType, v.personnel_id AS personnelId, v.contractor_id AS contractorId,
     v.visitor_id AS visitorId, v.owner_name AS ownerName,
     COALESCE(
-      (SELECT TRIM(COALESCE(p.rank || ' ', '') || p.full_name) FROM personnel p WHERE p.id = v.personnel_id),
+      (SELECT p.full_name FROM personnel p WHERE p.id = v.personnel_id),
       (SELECT c.full_name FROM contractors c WHERE c.id = v.contractor_id),
       (SELECT vr.full_name FROM visitors vr WHERE vr.id = v.visitor_id),
       v.owner_name
     ) AS ownerDisplay,
     v.registered_location_id AS locationId, l.name AS locationName, v.authorization_status AS authorizationStatus,
     v.authorized_until AS authorizedUntil, v.notes, v.created_at AS createdAt, v.updated_at AS updatedAt,
+    v.unit_id AS unitId, un.code AS unitCode, v.parking_slot AS parkingSlot,
     pr.state AS presenceState, pr.since AS presenceSince, pl.name AS presenceLocation
   FROM vehicles v
   JOIN locations l ON l.id = v.registered_location_id
+  LEFT JOIN units un ON un.id = v.unit_id
   LEFT JOIN presence pr ON pr.subject_type = 'VEHICLE' AND pr.subject_id = v.id
   LEFT JOIN locations pl ON pl.id = pr.location_id`;
 
@@ -41,6 +43,7 @@ const vehicleListQuery = listQuery.extend({
   authorizationStatus: z.enum(VEHICLE_AUTH_STATUSES).optional(),
   presence: z.enum(['INSIDE', 'OUTSIDE']).optional(),
   ownerType: z.enum(VEHICLE_OWNER_TYPES).optional(),
+  unitId: z.coerce.number().int().positive().optional(),
 });
 
 export function listVehicles(ctx: Ctx, raw: unknown): Page<Record<string, unknown>> {
@@ -61,13 +64,19 @@ export function listVehicles(ctx: Ctx, raw: unknown): Page<Record<string, unknow
     where.push('v.owner_type = ?');
     params.push(q.ownerType);
   }
+  if (q.unitId) {
+    where.push('v.unit_id = ?');
+    params.push(q.unitId);
+  }
   if (q.presence === 'INSIDE') where.push("pr.state = 'INSIDE'");
   if (q.presence === 'OUTSIDE') where.push("(pr.state IS NULL OR pr.state = 'OUTSIDE')");
   if (q.q) {
     const like = likeParam(q.q);
     const plate = likeParam(normalizePlate(q.q));
-    where.push("(v.registration_number LIKE ? ESCAPE '\\' OR v.make_model LIKE ? ESCAPE '\\' OR v.owner_name LIKE ? ESCAPE '\\')");
-    params.push(plate, like, like);
+    where.push(
+      "(v.registration_number LIKE ? ESCAPE '\\' OR v.make_model LIKE ? ESCAPE '\\' OR v.owner_name LIKE ? ESCAPE '\\' OR v.parking_slot LIKE ? ESCAPE '\\' OR v.unit_id IN (SELECT un.id FROM units un WHERE un.code LIKE ? ESCAPE '\\'))",
+    );
+    params.push(plate, like, like, like, like);
   }
   const whereSql = where.join(' AND ');
   const order = orderBy(q.sort, q.dir, { registration: 'v.registration_number', category: 'v.category', updatedAt: 'v.updated_at', presenceSince: 'pr.since' }, 'v.updated_at DESC');
@@ -125,6 +134,9 @@ const vehicleSchema = z.object({
   authorizedUntil: zOptDate,
   authorizedLocationIds: z.array(z.coerce.number().int().positive()).max(10).default([]),
   notes: zOptText(500),
+  /** The unit a resident's or employee's vehicle belongs to, at the registered site. */
+  unitId: z.coerce.number().int().positive().optional().nullable(),
+  parkingSlot: zOptText(30),
 });
 
 function validateCategory(ctx: Ctx, category: string) {
@@ -134,12 +146,20 @@ function validateCategory(ctx: Ctx, category: string) {
 
 function validateOwner(ctx: Ctx, input: { ownerType: VehicleOwnerType; personnelId?: number | null; contractorId?: number | null }) {
   if (input.ownerType === 'PERSONNEL') {
-    if (!input.personnelId) throw badRequest('Select the associated personnel record');
-    if (!ctx.db.prepare('SELECT 1 FROM personnel WHERE id = ? AND organization_id = ?').get(input.personnelId, ctx.actor.orgId)) throw notFound('Personnel');
+    if (!input.personnelId) throw badRequest('Select the resident, employee or staff member who owns the vehicle');
+    if (!ctx.db.prepare('SELECT 1 FROM personnel WHERE id = ? AND organization_id = ?').get(input.personnelId, ctx.actor.orgId)) throw notFound('Person');
   }
   if (input.ownerType === 'CONTRACTOR') {
-    if (!input.contractorId) throw badRequest('Select the associated contractor record');
-    if (!ctx.db.prepare('SELECT 1 FROM contractors WHERE id = ? AND organization_id = ?').get(input.contractorId, ctx.actor.orgId)) throw notFound('Contractor');
+    if (!input.contractorId) throw badRequest('Select the staff or vendor record that owns the vehicle');
+    if (!ctx.db.prepare('SELECT 1 FROM contractors WHERE id = ? AND organization_id = ?').get(input.contractorId, ctx.actor.orgId)) throw notFound('Staff or vendor record');
+  }
+}
+
+/** A vehicle's unit must be at its registered site; one message either way so other sites' units are not disclosed. */
+function validateUnit(ctx: Ctx, unitId: number | null | undefined, locationId: number) {
+  if (!unitId) return;
+  if (!ctx.db.prepare('SELECT 1 FROM units WHERE id = ? AND organization_id = ? AND location_id = ?').get(unitId, ctx.actor.orgId, locationId)) {
+    throw badRequest('The unit must be a unit at the vehicle’s registered site.');
   }
 }
 
@@ -150,6 +170,7 @@ export function createVehicle(ctx: Ctx, body: unknown) {
   for (const l of input.authorizedLocationIds) assertInScope(ctx.actor, l, 'Site');
   validateCategory(ctx, input.category);
   validateOwner(ctx, input);
+  validateUnit(ctx, input.unitId, input.locationId);
   const plate = normalizePlate(input.registration);
   return ctx.db.transaction(() => {
     if (ctx.db.prepare('SELECT 1 FROM vehicles WHERE organization_id = ? AND registration_number = ?').get(ctx.actor.orgId, plate)) {
@@ -159,8 +180,8 @@ export function createVehicle(ctx: Ctx, body: unknown) {
     const info = ctx.db
       .prepare(
         `INSERT INTO vehicles (organization_id, registration_number, display_registration, category, make_model, colour, owner_type, personnel_id,
-           contractor_id, owner_name, registered_location_id, authorization_status, authorized_until, notes, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           contractor_id, owner_name, registered_location_id, authorization_status, authorized_until, notes, unit_id, parking_slot, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         ctx.actor.orgId,
@@ -177,6 +198,8 @@ export function createVehicle(ctx: Ctx, body: unknown) {
         input.authorizationStatus,
         input.authorizedUntil ?? null,
         input.notes,
+        input.unitId ?? null,
+        input.parkingSlot,
         ctx.actor.userId,
         now,
         now,
@@ -184,7 +207,14 @@ export function createVehicle(ctx: Ctx, body: unknown) {
     const id = Number(info.lastInsertRowid);
     const ins = ctx.db.prepare('INSERT OR IGNORE INTO vehicle_locations (vehicle_id, location_id) VALUES (?, ?)');
     for (const l of input.authorizedLocationIds) ins.run(id, l);
-    audit(ctx, { action: 'vehicle.register', entityType: 'vehicle', entityId: id, entityRef: plate, locationId: input.locationId, metadata: { category: input.category, authorizationStatus: input.authorizationStatus } });
+    audit(ctx, {
+      action: 'vehicle.register',
+      entityType: 'vehicle',
+      entityId: id,
+      entityRef: plate,
+      locationId: input.locationId,
+      metadata: { category: input.category, authorizationStatus: input.authorizationStatus, unitId: input.unitId ?? null },
+    });
     return getVehicle(ctx, id);
   })();
 }
@@ -201,6 +231,9 @@ export function updateVehicle(ctx: Ctx, id: number, body: unknown) {
     if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Site');
     const ownerType = input.ownerType ?? existing.ownerType;
     if (input.ownerType) validateOwner(ctx, { ownerType, personnelId: input.personnelId, contractorId: input.contractorId });
+    // Moving the vehicle to another site needs a unit there (or none).
+    const unitId = input.unitId !== undefined ? input.unitId : existing.unitId;
+    if (input.unitId !== undefined || input.locationId) validateUnit(ctx, unitId, input.locationId ?? existing.locationId);
     const fields: Record<string, unknown> = {
       category: input.category,
       make_model: input.makeModel,
@@ -213,6 +246,8 @@ export function updateVehicle(ctx: Ctx, id: number, body: unknown) {
       authorization_status: input.authorizationStatus,
       authorized_until: input.authorizedUntil,
       notes: input.notes,
+      unit_id: input.unitId,
+      parking_slot: input.parkingSlot,
     };
     const set = Object.entries(fields).filter(([, v]) => v !== undefined);
     if (set.length) {

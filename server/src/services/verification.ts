@@ -526,7 +526,7 @@ function resolveVehicle(db: DB, orgId: number, gate: GateRow, input: string, tz:
     )
     .get(v.id, gate.location_id) as { reference: string; status: string } | undefined;
   if (delivery) {
-    if (delivery.status === 'AUTHORIZED' || delivery.status === 'RECEIVED') return { ...base, message: `Vehicle linked to authorized delivery ${delivery.reference}.`, deliveryId: null };
+    if (delivery.status === 'AUTHORIZED' || delivery.status === 'RECEIVED') return { ...base, message: `Vehicle linked to delivery ${delivery.reference}, which was allowed in.`, deliveryId: null };
     return { ...base, result: 'MANUAL_REVIEW_REQUIRED', message: `Linked delivery ${delivery.reference} is awaiting a decision.` };
   }
   if (v.authorization_status === 'AUTHORIZED') {
@@ -572,7 +572,7 @@ function resolveDelivery(db: DB, orgId: number, gate: GateRow, input: string): R
   };
   if (d.location_id !== gate.location_id) return { ...base, result: 'WRONG_LOCATION', message: `This delivery is registered for ${d.location_name}.` };
   const presence = getPresence(db, 'DELIVERY', d.id);
-  if (presence?.state === 'INSIDE') return { ...base, message: 'Delivery person is recorded inside. Record exit.' };
+  if (presence?.state === 'INSIDE') return { ...base, message: 'Courier is recorded inside. Record exit.' };
   if (d.status === 'AUTHORIZED') return base;
   if (['ARRIVED', 'AWAITING_AUTHORIZATION', 'EXPECTED'].includes(d.status)) {
     return { ...base, result: 'NOT_APPROVED', message: 'Delivery is awaiting a decision from the unit.' };

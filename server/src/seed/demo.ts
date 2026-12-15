@@ -381,8 +381,8 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
         : unitType === 'FLAT' || unitType === 'VILLA'
           ? weighted([{ n: 1, weight: 12 }, { n: 2, weight: 25 }, { n: 3, weight: 30 }, { n: 4, weight: 22 }, { n: 5, weight: 11 }]).n
           : unitType === 'OFFICE'
-            ? between(3, 20)
-            : between(2, 6);
+            ? between(4, 22)
+            : between(3, 7);
       units.push({ id, site, code, block, unitType, occupied, occupant, surname, tenure, slots: s, natural, people: [], hosts: [] });
       bump('units');
     };
@@ -550,10 +550,11 @@ export function seedDemo(db: DB, config: AppConfig): { seeded: boolean; summary:
     for (const u of units) {
       if (!u.occupied) continue;
       const featured = FEATURED_UNITS[`${u.site.code}:${u.code}`];
-      let n = sround(u.natural * factor);
-      if (factor >= 0.6) n = Math.max(n, 1);
-      if (featured) n = Math.max(n, featured.minPeople);
       const residential = u.unitType === 'FLAT' || u.unitType === 'VILLA';
+      let n = sround(u.natural * factor);
+      // Near the default size every home has a resident and every office or shop at least three employees.
+      if (factor >= 0.6) n = Math.max(n, residential ? 1 : 3);
+      if (featured) n = Math.max(n, featured.minPeople);
       // A tenant household shares one lease; a few leases have already ended.
       let leaseFrom: string | null = null;
       let leaseUntil: string | null = null;

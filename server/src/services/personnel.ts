@@ -338,7 +338,7 @@ export function lookupPersonnel(ctx: Ctx, q: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Credentials
+// Access cards and tags (credentials)
 // ---------------------------------------------------------------------------
 
 const CRED_SELECT = `SELECT c.id, c.credential_number AS credentialNumber, c.credential_type AS credentialType, c.holder_type AS holderType,
@@ -401,8 +401,8 @@ export function listCredentials(ctx: Ctx, raw: unknown): Page<Record<string, unk
 
 function loadCredential(ctx: Ctx, id: number) {
   const c = ctx.db.prepare(`${CRED_SELECT} WHERE c.id = ? AND c.organization_id = ?`).get(id, ctx.actor.orgId) as Record<string, any> | undefined;
-  if (!c) throw notFound('Credential');
-  assertInScope(ctx.actor, c.locationId, 'Credential');
+  if (!c) throw notFound('Access card');
+  assertInScope(ctx.actor, c.locationId, 'Access card');
   return c;
 }
 
@@ -443,7 +443,7 @@ const assignSchema = z.object({
   credentialNumber: z
     .string()
     .trim()
-    .min(6, 'Credential number must be at least 6 characters')
+    .min(6, 'Card number must be at least 6 characters')
     .max(40)
     .regex(/^[A-Za-z0-9-]+$/, 'Letters, digits and hyphens only'),
   credentialType: z.enum(CREDENTIAL_TYPES),
@@ -464,7 +464,7 @@ function assertHolder(ctx: Ctx, holderType: 'PERSONNEL' | 'CONTRACTOR', holderId
           | undefined);
   if (!row) throw notFound(holderType === 'PERSONNEL' ? 'Person' : 'Staff or vendor record');
   assertInScope(ctx.actor, row.locationId, 'Holder');
-  if (row.status !== 'ACTIVE') throw unprocessable('Credentials can only be assigned to active records.', 'HOLDER_INACTIVE');
+  if (row.status !== 'ACTIVE') throw unprocessable('Access cards can only be issued to active records.', 'HOLDER_INACTIVE');
   return row;
 }
 
@@ -472,11 +472,11 @@ function insertCredential(ctx: Ctx, input: z.infer<typeof assignSchema>, replace
   const now = clock.nowIso();
   const validFrom = input.validFrom ? new Date(input.validFrom).toISOString() : now;
   const validUntil = input.validUntil ? new Date(input.validUntil).toISOString() : null;
-  if (input.temporary && !validUntil) throw badRequest('Temporary credentials require an expiry (valid until).');
+  if (input.temporary && !validUntil) throw badRequest('Temporary cards require an expiry (valid until).');
   if (validUntil && validUntil <= validFrom) throw badRequest('Valid until must be after valid from');
   const number = input.credentialNumber.toUpperCase();
   if (ctx.db.prepare('SELECT 1 FROM credentials WHERE organization_id = ? AND credential_number = ?').get(ctx.actor.orgId, number)) {
-    throw conflict('This credential number is already registered. Each physical credential can be assigned only once.', 'DUPLICATE_CREDENTIAL');
+    throw conflict('This card number is already registered. Each physical card or tag can be issued only once.', 'DUPLICATE_CREDENTIAL');
   }
   const col = input.holderType === 'PERSONNEL' ? 'personnel_id' : 'contractor_id';
   const activeSame = ctx.db
@@ -484,7 +484,7 @@ function insertCredential(ctx: Ctx, input: z.infer<typeof assignSchema>, replace
     .get(input.holderId, input.temporary ? 1 : 0) as { id: number; credential_number: string } | undefined;
   if (activeSame && activeSame.id !== replacesId) {
     throw conflict(
-      `This holder already has an active ${input.temporary ? 'temporary' : 'permanent'} credential (${maskIdentifier(activeSame.credential_number)}). Block or replace it first.`,
+      `This holder already has an active ${input.temporary ? 'temporary' : 'permanent'} card (${maskIdentifier(activeSame.credential_number)}). Block or replace it first.`,
       'ACTIVE_CREDENTIAL_EXISTS',
     );
   }
@@ -550,15 +550,15 @@ export function changeCredentialStatus(ctx: Ctx, id: number, body: unknown) {
     const c = loadCredential(ctx, id);
     const rule = ACTION_TARGET[input.action];
     if (!rule.from.includes(c.status)) {
-      throw unprocessable(`A ${String(c.status).toLowerCase()} credential cannot be changed this way.`, 'INVALID_TRANSITION');
+      throw unprocessable(`A ${String(c.status).toLowerCase()} card cannot be changed this way.`, 'INVALID_TRANSITION');
     }
     if (input.action === 'REACTIVATE') {
-      if (c.validUntil && new Date(c.validUntil).getTime() <= clock.nowMs()) throw unprocessable('This credential has expired and cannot be reactivated.', 'EXPIRED');
+      if (c.validUntil && new Date(c.validUntil).getTime() <= clock.nowMs()) throw unprocessable('This card has expired and cannot be reactivated.', 'EXPIRED');
       const col = c.holderType === 'PERSONNEL' ? 'personnel_id' : 'contractor_id';
       const other = ctx.db
         .prepare(`SELECT 1 FROM credentials WHERE ${col} = ? AND status = 'ACTIVE' AND is_temporary = ? AND id <> ?`)
         .get(c.personnelId ?? c.contractorId, c.isTemporary, id);
-      if (other) throw conflict('The holder already has another active credential of this kind.', 'ACTIVE_CREDENTIAL_EXISTS');
+      if (other) throw conflict('The holder already has another active card of this kind.', 'ACTIVE_CREDENTIAL_EXISTS');
     }
     ctx.db.prepare('UPDATE credentials SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?').run(rule.to, input.reason, clock.nowIso(), id);
     historyEntry(ctx.db, id, rule.history, c.status, rule.to, input.reason, ctx.actor.userId);
@@ -587,10 +587,10 @@ export function replaceCredential(ctx: Ctx, id: number, body: unknown) {
   const input = parse(replaceSchema, body);
   return ctx.db.transaction(() => {
     const old = loadCredential(ctx, id);
-    if (['REPLACED', 'EXPIRED'].includes(old.status)) throw unprocessable('This credential has already been replaced or expired.', 'INVALID_TRANSITION');
+    if (['REPLACED', 'EXPIRED'].includes(old.status)) throw unprocessable('This card has already been replaced or expired.', 'INVALID_TRANSITION');
     const holderId = old.personnelId ?? old.contractorId;
     assertHolder(ctx, old.holderType, holderId);
-    // Retire the old credential first so the one-active-credential constraint holds.
+    // Retire the old card first so the one-active-card constraint holds.
     ctx.db.prepare('UPDATE credentials SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?').run(input.markOldAs, input.reason, clock.nowIso(), id);
     const newId = insertCredential(
       ctx,

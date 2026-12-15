@@ -68,6 +68,108 @@ describe('people (residents, employees, site staff)', () => {
   });
 });
 
+describe('people with units and person types', () => {
+  const gmr = () => locationId(env.db, 'GMR');
+  const person = (over: Record<string, unknown>) => ({ memberCode: 'GMR-T-00001', fullName: 'Test Person', locationId: gmr(), ...over });
+
+  it('residents and employees need a unit at their own site', async () => {
+    const admin = await env.as('gm.manager');
+    const noUnit = await admin.post('/personnel', person({ personType: 'RESIDENT', relationship: 'Owner' }));
+    expect(noUnit.status).toBe(400);
+    expect(noUnit.body.error.message).toMatch(/unit/i);
+    // A unit at another site and a unit that does not exist are refused alike, so other sites' units are not disclosed.
+    const elsewhere = await admin.post('/personnel', person({ personType: 'RESIDENT', unitId: unitId('V-12', 'LVV') }));
+    const missing = await admin.post('/personnel', person({ personType: 'RESIDENT', unitId: 999_999 }));
+    expect(elsewhere.status).toBe(400);
+    expect(missing.status).toBe(400);
+    expect(elsewhere.body.error.message).toBe(missing.body.error.message);
+    expect(env.db.prepare("SELECT 1 FROM personnel WHERE member_code = 'GMR-T-00001'").get()).toBeUndefined();
+
+    const obp = await env.as('obp.manager');
+    const employee = await obp.post('/personnel', {
+      memberCode: 'OBP-T-00001',
+      fullName: 'Test Employee',
+      personType: 'EMPLOYEE',
+      unitId: unitId('B2-305', 'OBP'),
+      relationship: 'Employee',
+      designation: 'Analyst',
+      department: 'Research',
+      locationId: locationId(env.db, 'OBP'),
+    });
+    expect(employee.status).toBe(200);
+    expect(employee.body).toMatchObject({ personType: 'EMPLOYEE', unitCode: 'B2-305', unitOccupant: 'Acme Analytics Pvt Ltd (Demo)', relationship: 'Employee' });
+  });
+
+  it('site staff have no unit and belong to a team', async () => {
+    const admin = await env.as('gm.manager');
+    const withUnit = await admin.post('/personnel', person({ personType: 'SITE_STAFF', unitId: unitId('A-0303') }));
+    expect(withUnit.status).toBe(400);
+    const ok = await admin.post('/personnel', person({ personType: 'SITE_STAFF', relationship: 'Gardener', designation: 'Gardener', department: 'Landscaping' }));
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ personType: 'SITE_STAFF', unitId: null, unitCode: null, department: 'Landscaping', relationship: 'Gardener' });
+    const teams = await admin.get('/personnel/departments');
+    expect(teams.status).toBe(200);
+    expect(teams.body).toEqual(expect.arrayContaining(['Housekeeping', 'Landscaping', 'Maintenance']));
+    expect(teams.body).not.toContain('Engineering'); // a tenant company's team, not site staff
+    // The former free-text "units" lookup is gone; the path now only matches a person id.
+    expect((await admin.get('/personnel/units')).body.error).toMatchObject({ code: 'BAD_REQUEST', message: 'Invalid id' });
+  });
+
+  it('updates move a person between units and person types', async () => {
+    const { admin, res } = await createPerson();
+    const id = res.body.id;
+    const moved = await admin.patch(`/personnel/${id}`, { unitId: unitId('B-0703') });
+    expect(moved.status).toBe(200);
+    expect(moved.body.unitCode).toBe('B-0703');
+    const audit = env.db.prepare("SELECT metadata FROM audit_events WHERE action = 'personnel.update' AND entity_id = ? ORDER BY id DESC").get(String(id)) as { metadata: string };
+    expect(JSON.parse(audit.metadata).changedFields).toEqual(['unit_id']);
+    expect((await admin.patch(`/personnel/${id}`, { unitId: unitId('V-12', 'LVV') })).status).toBe(400);
+    expect((await admin.patch(`/personnel/${id}`, { unitId: null })).status).toBe(400);
+
+    // Becoming site staff drops the unit; becoming a resident again needs one.
+    const staff = await admin.patch(`/personnel/${id}`, { personType: 'SITE_STAFF', department: 'Housekeeping', relationship: 'Housekeeping staff' });
+    expect(staff.status).toBe(200);
+    expect(staff.body).toMatchObject({ personType: 'SITE_STAFF', unitId: null, unitCode: null });
+    expect((await admin.patch(`/personnel/${id}`, { personType: 'RESIDENT' })).status).toBe(400);
+    const back = await admin.patch(`/personnel/${id}`, { personType: 'RESIDENT', unitId: unitId('A-0303'), relationship: 'Family member' });
+    expect(back.status).toBe(200);
+    expect(back.body).toMatchObject({ personType: 'RESIDENT', unitCode: 'A-0303', relationship: 'Family member' });
+  });
+
+  it('lists filter by person type and unit, and lookups show the unit', async () => {
+    const admin = await env.as('gm.manager');
+    const staff = await admin.get('/personnel', { personType: 'SITE_STAFF', pageSize: 200 });
+    expect(staff.body.total).toBeGreaterThan(0);
+    expect(staff.body.items.every((p: { personType: string; unitId: number | null }) => p.personType === 'SITE_STAFF' && p.unitId === null)).toBe(true);
+    const household = await admin.get('/personnel', { unitId: unitId('A-1204') });
+    expect(household.body.items.map((p: { fullName: string }) => p.fullName)).toEqual(expect.arrayContaining(['Ananya Mehta', 'Rohan Mehta', 'Diya Mehta', 'Vivaan Mehta']));
+    expect(household.body.items.every((p: { unitCode: string; personType: string }) => p.unitCode === 'A-1204' && p.personType === 'RESIDENT')).toBe(true);
+    const found = await admin.get('/lookups/personnel', { q: 'Ananya' });
+    expect(found.body[0]).toMatchObject({ name: 'Ananya Mehta', personType: 'RESIDENT', unitCode: 'A-1204' });
+    expect(found.body[0]).not.toHaveProperty('rank');
+    expect(found.body[0]).not.toHaveProperty('unit');
+  });
+
+  it('the gate and the register show the unit of a resident', async () => {
+    const guard = await env.as('gm.guard');
+    const card = env.db
+      .prepare(
+        `SELECT c.credential_number AS n FROM credentials c JOIN personnel p ON p.id = c.personnel_id JOIN units un ON un.id = p.unit_id
+         WHERE un.code = 'A-1204' AND p.full_name = 'Ananya Mehta' AND c.status = 'ACTIVE' AND c.is_temporary = 0`,
+      )
+      .get() as { n: string };
+    const res = await guard.post('/gate/verify', { gateId: gateId(env.db, 'GMR-MAIN'), mode: 'PERSONNEL', input: card.n });
+    expect(res.body.subject.lines).toEqual(expect.arrayContaining([{ label: 'Unit', value: 'A-1204 · Mehta family' }]));
+    expect(res.body.subject).toMatchObject({ name: 'Ananya Mehta', subtitle: 'Resident' });
+    expect(res.body.subject.reference).toMatch(/^GMR-R-/);
+    const admin = await env.as('gm.manager');
+    const register = await admin.get('/reports/personnel-movement', { q: 'Ananya Mehta', pageSize: 5 });
+    expect(register.body.items.length).toBeGreaterThan(0);
+    expect(register.body.items.every((r: { subjectOrganization: string }) => r.subjectOrganization === 'A-1204')).toBe(true);
+    expect(register.body.columns.map((c: { label: string }) => c.label)).toEqual(expect.arrayContaining(['Member ID / reference', 'Unit / company / team']));
+  });
+});
+
 describe('credential management', () => {
   it('scenario 2: a credential can be assigned and blocked; blocked credentials are rejected and alerted', async () => {
     const { admin, res } = await createPerson();

@@ -90,8 +90,9 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   get('/manual-reviews/:id', (ctx, req) => verification.getManualReview(ctx, idParam(req)));
   post('/manual-reviews/:id/decide', (ctx, req) => verification.decideManualReview(ctx, idParam(req), req.body));
 
-  // ---- People (residents, employees, site staff)   // ---- Personnel & credentials --------------------------------------------- access cards --------------
+  // ---- People (residents, employees, site staff) & access cards --------------
   get('/personnel', (ctx, req) => personnel.listPersonnel(ctx, req.query));
+  // Teams of site staff (replaces the former free-text "units" lookup; flats and offices are real units now).
   get('/personnel/departments', (ctx) => personnel.listStaffDepartments(ctx));
   post('/personnel', (ctx, req) => personnel.createPersonnel(ctx, req.body));
   get('/personnel/:id', (ctx, req) => personnel.getPersonnel(ctx, idParam(req)));
@@ -115,7 +116,7 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   post('/visits/:id/cancel', (ctx, req) => visits.cancelVisit(ctx, idParam(req), req.body));
   post('/visits/:id/acknowledge', (ctx, req) => visits.acknowledgeArrival(ctx, idParam(req)));
 
-  // ---- Contractors & temporary access ----------------------------------------
+  // ---- Staff & vendors (contractors) and temporary passes --------------------
   get('/contractor-companies', (ctx, req) => contractors.listCompanies(ctx, req.query));
   post('/contractor-companies', (ctx, req) => contractors.createCompany(ctx, req.body));
   patch('/contractor-companies/:id', (ctx, req) => contractors.updateCompany(ctx, idParam(req), req.body));

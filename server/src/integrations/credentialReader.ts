@@ -56,7 +56,7 @@ export class MockReaderAdapter implements CredentialReaderAdapter {
       simulated: true,
       online: true,
       lastSeenAt: null,
-      note: 'Simulated reader: credential numbers are typed or picked from demo samples. No hardware is connected.',
+      note: 'Simulated reader: card and tag numbers are typed or picked from demo samples. No hardware is connected.',
     };
   }
 

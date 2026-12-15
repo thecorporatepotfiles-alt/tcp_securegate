@@ -42,6 +42,26 @@ describe('vehicles', () => {
     expect(detail.body.presenceState).toBe('OUTSIDE');
   });
 
+  it('a resident’s vehicle belongs to a unit at its registered site, with a parking slot', async () => {
+    const admin = await env.as('gm.manager');
+    const unit = (code: string) => (env.db.prepare('SELECT id FROM units WHERE code = ?').get(code) as { id: number }).id;
+    const base = { category: 'CAR', ownerType: 'OTHER', ownerName: 'Guest of the unit', locationId: locationId(env.db, 'GMR') };
+    const reg = await admin.post('/vehicles', { ...base, registration: 'DM 03 ZZ 3030', unitId: unit('A-1204'), parkingSlot: 'B1-999' });
+    expect(reg.status).toBe(200);
+    expect(reg.body).toMatchObject({ unitId: unit('A-1204'), unitCode: 'A-1204', parkingSlot: 'B1-999' });
+    expect((await admin.post('/vehicles', { ...base, registration: 'DM 03 ZZ 3031', unitId: unit('V-12') })).status).toBe(400);
+    expect((await admin.patch(`/vehicles/${reg.body.id}`, { unitId: unit('V-12') })).status).toBe(400);
+    const moved = await admin.patch(`/vehicles/${reg.body.id}`, { unitId: unit('B-0703'), parkingSlot: 'B1-998' });
+    expect(moved.body).toMatchObject({ unitCode: 'B-0703', parkingSlot: 'B1-998' });
+    const byUnit = await admin.get('/vehicles', { unitId: unit('B-0703') });
+    expect(byUnit.body.items.map((v: { registration: string }) => v.registration)).toContain('DM 03 ZZ 3030');
+    expect(byUnit.body.items.every((v: { unitCode: string }) => v.unitCode === 'B-0703')).toBe(true);
+    expect((await admin.get('/vehicles', { q: 'B1-998' })).body.items.map((v: { id: number }) => v.id)).toEqual([reg.body.id]);
+    // The owner shown for a resident's car is the person's name alone.
+    const resident = env.db.prepare("SELECT v.id, p.full_name AS name FROM vehicles v JOIN personnel p ON p.id = v.personnel_id WHERE v.owner_type = 'PERSONNEL' LIMIT 1").get() as { id: number; name: string };
+    expect((await admin.get(`/vehicles/${resident.id}`)).body.ownerDisplay).toBe(resident.name);
+  });
+
   it('scenario 16: vehicle movement remains separate from occupant movement', async () => {
     const admin = await env.as('gm.manager');
     const p = freshPersonnel(env.db, 'GMR');

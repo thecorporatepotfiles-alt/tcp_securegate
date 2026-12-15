@@ -399,7 +399,7 @@ export function recordMovement(ctx: Ctx, body: unknown) {
     }
     if (subjectType === 'DELIVERY' && input.eventType === 'ENTRY') {
       const d = db.prepare('SELECT status FROM deliveries WHERE id = ?').get(subjectId) as { status: string };
-      if (d.status !== 'AUTHORIZED') throw conflict('The delivery is not authorized to proceed.', 'DELIVERY_STATE');
+      if (d.status !== 'AUTHORIZED') throw conflict('The delivery has not been allowed in.', 'DELIVERY_STATE');
     }
     // A record blocked or deactivated after a successful verification must not be admitted.
     if (input.eventType === 'ENTRY' && !viaReview) revalidateForEntry(db, attempt);
