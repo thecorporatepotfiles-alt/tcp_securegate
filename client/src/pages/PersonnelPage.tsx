@@ -36,27 +36,33 @@ export default function PersonnelPage() {
   // Unit and team only apply to the types that have them; a stale value in the URL is ignored.
   const showUnit = type !== 'SITE_STAFF' && can('units.view');
   const showTeam = type === '' || type === 'SITE_STAFF';
-  const base = {
+  /** The filters a tab applies: site staff have no unit, residents and employees no site team. */
+  const filtersFor = (t: '' | PersonType) => ({
     q: rest.q,
     status: rest.status,
     presence: rest.presence,
     credential: rest.credential,
-    unitId: type === 'SITE_STAFF' ? '' : rest.unitId,
-    department: showTeam ? rest.department : '',
+    unitId: t === 'SITE_STAFF' ? '' : rest.unitId,
+    department: t === '' || t === 'SITE_STAFF' ? rest.department : '',
     locationId: siteId ?? undefined,
-  };
+    personType: t,
+  });
+  const base = filtersFor(type);
 
   const q = useQuery({
-    queryKey: ['personnel', 'list', base, type, rest.sort, rest.dir, page],
-    queryFn: () => api.get<Page<PersonRow>>('/personnel', { ...base, personType: type, sort: rest.sort, dir: rest.dir, page, pageSize: PAGE_SIZE }),
+    queryKey: ['personnel', 'list', base, rest.sort, rest.dir, page],
+    queryFn: () => api.get<Page<PersonRow>>('/personnel', { ...base, sort: rest.sort, dir: rest.dir, page, pageSize: PAGE_SIZE }),
   });
-  // One count per tab, with the same filters, so each tab says how many it holds.
+  // One count per tab, with the filters that tab would apply, so each tab says how many it holds.
   const counts = useQueries({
-    queries: PERSON_TYPE_TABS.map((t) => ({
-      queryKey: ['personnel', 'count', base, t.value],
-      queryFn: () => api.get<Page<PersonRow>>('/personnel', { ...base, unitId: t.value === 'SITE_STAFF' ? '' : base.unitId, personType: t.value, page: 1, pageSize: 1 }),
-      staleTime: 30_000,
-    })),
+    queries: PERSON_TYPE_TABS.map((t) => {
+      const f = filtersFor(t.value);
+      return {
+        queryKey: ['personnel', 'count', f],
+        queryFn: () => api.get<Page<PersonRow>>('/personnel', { ...f, page: 1, pageSize: 1 }),
+        staleTime: 30_000,
+      };
+    }),
   });
   const teams = useQuery({
     queryKey: ['personnel', 'departments'],
