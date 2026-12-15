@@ -168,7 +168,7 @@ All endpoints in this section need `gate.operate` unless noted, and work only at
 | POST | `/gate/visits/:id/arrive` | `{ gateId }`. Mark an invited visitor as arrived. |
 | POST | `/gate/visits/:id/confirm-intercom` | Record the unit's confirmation by intercom or phone. |
 | POST | `/gate/deliveries` | Register a delivery arriving at the gate. |
-| POST | `/gate/deliveries/:id/arrive` | `{ gateId }`. Record the arrival of an expected delivery. |
+| POST | `/gate/deliveries/:id/arrive` | `{ gateId, courierName?, courierPhone? }`. Record the arrival of an expected delivery; the courier fields fill in a courier who was not known in advance. |
 | POST | `/gate/deliveries/:id/depart` | `{ gateId, reason? }`. Record the courier leaving. |
 | POST | `/gate/vehicles` | Register a vehicle that is not in the register. |
 | POST | `/gate/manual-reviews` | Refer a denied check to the site office. |
@@ -266,7 +266,7 @@ X-SG-Request: 1
 ### Deliveries at the gate
 
 - `POST /gate/deliveries` takes the body of [`POST /deliveries`](#deliveries) with `gateId`, and records the arrival at once. The site setting `delivery.requireAuthorization` (on by default) puts it in `AWAITING_AUTHORIZATION` and notifies the recipient, the sponsor, every host of the unit and the site staff who decide deliveries (`DELIVERY_ARRIVED`); otherwise it is `AUTHORIZED` at once.
-- `POST /gate/deliveries/:id/arrive` `{ gateId }` records the arrival of an `EXPECTED` delivery. One the unit registered itself becomes `AUTHORIZED` with the note "Expected by the unit; no further decision needed".
+- `POST /gate/deliveries/:id/arrive` `{ gateId, courierName?, courierPhone? }` records the arrival of an `EXPECTED` delivery. A courier name or phone given here replaces what was stored (useful when the unit did not know the courier). One the unit registered itself becomes `AUTHORIZED` with the note "Expected by the unit; no further decision needed".
 - `POST /gate/deliveries/:id/depart` `{ gateId, reason? }` records the courier leaving (with an exit event if the courier was recorded inside). A received or held parcel becomes `DEPARTED`; one that was not received becomes `RETURNED` and needs a `reason`. `409 ALREADY_DEPARTED`.
 - Guards decide deliveries themselves only when `gate.guardCanAuthorizeDelivery` is on. Holding at the gate and marking collection are under [Deliveries](#deliveries).
 

@@ -3,19 +3,19 @@
 ## How to run
 
 ```bash
-npm test                         # {{COUNT_DEFAULT}} API and business-logic tests (Vitest + Supertest, in-memory SQLite, frozen clock)
+npm test                         # 171 API and business-logic tests (Vitest + Supertest, in-memory SQLite, frozen clock)
 npm run typecheck                # TypeScript checks of the server, shared code and the web client
-npm run build && npm run e2e     # browser smoke test: {{COUNT_E2E}} checks at desktop, tablet and mobile widths (Playwright + Chromium)
+npm run build && npm run e2e     # browser smoke test: 195 checks at desktop, tablet and mobile widths (Playwright + Chromium)
 ```
 
 Browser edition (see [BROWSER_EDITION.md](BROWSER_EDITION.md)):
 
 ```bash
-npx vitest run -c vitest.browser.config.ts    # the same {{COUNT_DEFAULT}} server tests through the browser stack (sql.js, Express shim, noble crypto)
-npx vitest run -c vitest.sqljs.config.ts      # {{COUNT_SQLJS}} tests: the server suite on the sql.js wrapper, plus tests comparing it with native better-sqlite3
-npx vitest run -c vitest.shims.config.ts      # {{COUNT_SHIMS}} tests: the server suite through the Express, helmet, cookie-parser and supertest shims and the browser crypto, plus the shims' own tests
-npx vitest run -c vitest.crypto.config.ts     # {{COUNT_CRYPTO}} tests cross-checking the browser crypto against node:crypto
-npm run build:browser && npm run e2e:browser  # {{COUNT_E2E_BROWSER}} checks of the single-file build in Chromium (normal and strict content security policy)
+npx vitest run -c vitest.browser.config.ts    # the same 171 server tests through the browser stack (sql.js, Express shim, noble crypto)
+npx vitest run -c vitest.sqljs.config.ts      # 248 tests: the server suite on the sql.js wrapper, plus tests comparing it with native better-sqlite3
+npx vitest run -c vitest.shims.config.ts      # 255 tests: the server suite through the Express, helmet, cookie-parser and supertest shims and the browser crypto, plus the shims' own tests
+npx vitest run -c vitest.crypto.config.ts     # 16 tests cross-checking the browser crypto against node:crypto
+npm run build:browser && npm run e2e:browser  # 153 checks of the single-file build in Chromium (normal and strict content security policy)
 ```
 
 The two e2e scripts need Playwright with Chromium (`npm i -D playwright && npx playwright install chromium` if it is not installed globally). They write screenshots to `./screenshots` (git-ignored).
