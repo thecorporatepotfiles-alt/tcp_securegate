@@ -5,8 +5,10 @@ import type { GateInfo, LocationInfo } from '../lib/types';
 interface GateState {
   gateId: number | null;
   gate: (GateInfo & { locationName: string }) | null;
+  /** The site of the selected gate (its siteType says whether it has flats, offices or both). */
+  site: LocationInfo | null;
   setGateId: (id: number) => void;
-  /** All gates the operator may work at, grouped by location. */
+  /** All gates the operator may work at, grouped by site. */
   locations: LocationInfo[];
 }
 
@@ -36,10 +38,12 @@ export function GateProvider({ children }: { children: ReactNode }) {
     if (fallback !== gateId) setGateIdState(fallback);
   }, [me, allGates, gateId]);
 
-  const value = useMemo<GateState>(
-    () => ({
+  const value = useMemo<GateState>(() => {
+    const gate = allGates.find((g) => g.id === gateId) ?? null;
+    return {
       gateId,
-      gate: allGates.find((g) => g.id === gateId) ?? null,
+      gate,
+      site: gate ? (locations.find((l) => l.id === gate.locationId) ?? null) : null,
       locations,
       setGateId: (id) => {
         setGateIdState(id);
@@ -49,9 +53,8 @@ export function GateProvider({ children }: { children: ReactNode }) {
           /* storage unavailable — selection lasts for this page only */
         }
       },
-    }),
-    [gateId, allGates, locations],
-  );
+    };
+  }, [gateId, allGates, locations]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

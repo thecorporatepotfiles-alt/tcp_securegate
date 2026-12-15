@@ -38,9 +38,9 @@ export function GateAlerts() {
 
   return (
     <>
-      <ScreenHeader title="Alerts" subtitle="Unresolved alerts for this location. Acknowledging does not delete the underlying record." />
+      <ScreenHeader title="Alerts" subtitle="Unresolved alerts at this site. Acknowledging does not delete the underlying record." />
       <div className="mb-4">
-        <GateNote>Acknowledge to show you have seen an alert. Resolution is recorded by an authorized administrator. Follow established procedures; this system does not define escalation steps.</GateNote>
+        <GateNote>Acknowledge to show you have seen an alert. The site office records the resolution. Follow the site’s procedures; this system does not define escalation steps.</GateNote>
       </div>
       {error && (
         <div className="mb-3">
@@ -52,7 +52,7 @@ export function GateAlerts() {
       ) : q.isError ? (
         <GateError>{errorMessage(q.error)}</GateError>
       ) : (q.data?.items ?? []).length === 0 ? (
-        <EmptyGate title="No unresolved alerts">New alerts from failed verifications or overdue visitors will appear here.</EmptyGate>
+        <EmptyGate title="No unresolved alerts">New alerts from failed checks, overdue visitors or parcels left uncollected will appear here.</EmptyGate>
       ) : (
         <ul className="space-y-3">
           {q.data!.items.map((a) => (

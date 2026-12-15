@@ -9,12 +9,10 @@ import type { PersonRow, Row } from '../lib/types';
 import { type CredentialStatus } from '../../../shared/constants';
 import { Avatar, Button, Card, CardHeader, DataTable, ErrorState, KeyValue, Notice, PageHeader, Spinner, Timeline } from '../components/ui';
 import { CredentialStatusBadge, PersonStatusBadge, ResultBadge, SimulatedTag } from '../components/status';
-import { CredentialStatusModal } from '../components/CredentialActions';
+import { CardActionButtons, CredentialStatusModal, cardActions, type CardAction } from '../components/CredentialActions';
 import { holderLink } from '../components/ops/common';
 import { UnitLink } from '../components/people/unitSummary';
 import { cardHistoryLabel, cardHolderTypeLabel, cardStatusLabel } from '../components/people/peopleText';
-
-type Action = 'BLOCK' | 'REPORT_LOST' | 'DEACTIVATE' | 'REACTIVATE' | 'REPLACE';
 
 const HISTORY_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'neutral'> = {
   ISSUED: 'success',
@@ -27,27 +25,30 @@ const HISTORY_TONE: Record<string, 'success' | 'warning' | 'danger' | 'info' | '
   EXPIRED: 'neutral',
 };
 
-/** Who holds the card: a resident, employee or site staff member (with their unit), or a staff & vendor record. */
-function HolderCard({ c }: { c: Row }) {
+/** The holder's record (a person, or a staff & vendor record), when this account can see it. */
+function useCardHolder(c: Row | undefined) {
   const { can } = useAuth();
-  const isPerson = c.holderType === 'PERSONNEL';
+  const isPerson = c?.holderType === 'PERSONNEL';
   const person = useQuery({
-    queryKey: ['personnel', 'holder', c.personnelId],
-    queryFn: () => api.get<Page<PersonRow>>('/personnel', { q: c.holderReference, pageSize: 5 }),
-    enabled: isPerson && !!c.personnelId && can('personnel.view'),
-    select: (d) => d.items.find((p) => p.id === c.personnelId) ?? null,
+    queryKey: ['personnel', 'holder', c?.personnelId],
+    queryFn: () => api.get<Page<PersonRow>>('/personnel', { q: c?.holderReference, pageSize: 5 }),
+    enabled: !!c && isPerson && !!c.personnelId && can('personnel.view'),
+    select: (d) => d.items.find((p) => p.id === c?.personnelId) ?? null,
     retry: false,
   });
   const staff = useQuery({
-    queryKey: ['contractors', 'holder', c.contractorId],
-    queryFn: () => api.get<Page<Row>>('/contractors', { q: c.holderReference, pageSize: 5 }),
-    enabled: !isPerson && !!c.contractorId && can('contractors.view'),
-    select: (d) => d.items.find((k) => k.id === c.contractorId) ?? null,
+    queryKey: ['contractors', 'holder', c?.contractorId],
+    queryFn: () => api.get<Page<Row>>('/contractors', { q: c?.holderReference, pageSize: 5 }),
+    enabled: !!c && !isPerson && !!c.contractorId && can('contractors.view'),
+    select: (d) => d.items.find((k) => k.id === c?.contractorId) ?? null,
     retry: false,
   });
+  return { person: person.data ?? null, staff: staff.data ?? null };
+}
+
+/** Who holds the card: a resident, employee or site staff member (with their unit), or a staff & vendor record. */
+function HolderCard({ c, person: p, staff: k }: { c: Row; person: PersonRow | null; staff: Row | null }) {
   const to = holderLink(c.holderType, c.personnelId, c.contractorId);
-  const p = person.data;
-  const k = staff.data;
   const units: Row[] = k?.units ?? [];
   return (
     <Card>
@@ -120,7 +121,8 @@ export default function CredentialDetailPage() {
   const id = Number(useParams().id);
   const key = ['credentials', 'detail', id];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<Row>(`/credentials/${id}`) });
-  const [action, setAction] = useState<Action | null>(null);
+  const [action, setAction] = useState<CardAction | null>(null);
+  const holder = useCardHolder(q.data);
 
   if (q.isLoading) return <Spinner />;
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -129,6 +131,9 @@ export default function CredentialDetailPage() {
   const holderTo = holderLink(c.holderType, c.personnelId, c.contractorId);
   const blocked = ['BLOCKED', 'LOST', 'INACTIVE', 'REPLACED', 'EXPIRED'].includes(status);
   const typeLabel = credentialTypeLabel(c.credentialType);
+  const holderRecord = holder.person ?? holder.staff;
+  // A replacement can only be issued to an active record; when the record is not visible, the server decides.
+  const actions = c.canManage ? cardActions(c, { holderActive: holderRecord ? holderRecord.status === 'ACTIVE' : undefined }) : [];
 
   return (
     <>
@@ -153,32 +158,21 @@ export default function CredentialDetailPage() {
             )}
           </>
         }
-        actions={
-          c.canManage && (
-            <>
-              {status === 'ACTIVE' && (
-                <>
-                  <Button onClick={() => setAction('REPLACE')}>Replace card</Button>
-                  <Button onClick={() => setAction('REPORT_LOST')}>Report lost</Button>
-                  <Button onClick={() => setAction('DEACTIVATE')}>Deactivate</Button>
-                  <Button variant="danger" onClick={() => setAction('BLOCK')}>
-                    Block card
-                  </Button>
-                </>
-              )}
-              {(status === 'INACTIVE' || status === 'BLOCKED') && <Button onClick={() => setAction('REACTIVATE')}>Reactivate</Button>}
-              {status === 'INACTIVE' && (
-                <Button variant="danger" onClick={() => setAction('BLOCK')}>
-                  Block card
-                </Button>
-              )}
-            </>
-          )
-        }
+        actions={actions.length > 0 && <CardActionButtons actions={actions} onPick={setAction} />}
       />
       {blocked && (
         <Notice tone={status === 'BLOCKED' || status === 'LOST' ? 'danger' : 'warning'} className="mb-5" title={`This card is ${cardStatusLabel(status).toLowerCase()}`}>
-          The gate rejects it{c.statusReason ? `: ${c.statusReason}` : '.'}
+          The gate rejects it{c.statusReason ? `: ${String(c.statusReason).trim().replace(/([^.!?])$/, '$1.')}` : '.'}
+          {c.replacedById ? (
+            <>
+              {' '}
+              <Link to={`/credentials/${c.replacedById}`} className="font-medium underline">
+                View the replacement card
+              </Link>
+            </>
+          ) : c.canManage && holderRecord && holderRecord.status !== 'ACTIVE' && !['REPLACED', 'EXPIRED'].includes(status) ? (
+            ' Activate the holder’s record to issue a replacement.'
+          ) : null}
         </Notice>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3">
@@ -225,7 +219,7 @@ export default function CredentialDetailPage() {
           />
         </Card>
         <div className="grid content-start gap-5">
-          <HolderCard c={c} />
+          <HolderCard c={c} person={holder.person} staff={holder.staff} />
           <Card>
             <CardHeader title="Card readers" subtitle={<SimulatedTag>Simulated in this prototype</SimulatedTag>} />
             <p className="text-sm leading-relaxed text-ink-2">

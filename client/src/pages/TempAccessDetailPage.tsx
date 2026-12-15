@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Ban } from 'lucide-react';
 import { api } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
+import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { useAction } from '../components/toast';
 import { Avatar, Button, Card, CardHeader, DataTable, EmptyState, ErrorState, KeyValue, Notice, PageHeader, Pill, Spinner } from '../components/ui';
@@ -28,18 +29,18 @@ export default function TempAccessDetailPage() {
   if (q.isLoading) return <Spinner />;
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const t = q.data;
-  const holderLink = t.holderType === 'PERSONNEL' ? `/people/${t.personnelId}` : t.holderType === 'CONTRACTOR' ? `/staff/${t.contractorId}` : null;
+  const holderLink = t.holderType === 'PERSONNEL' && t.personnelId ? paths.person(t.personnelId) : t.holderType === 'CONTRACTOR' && t.contractorId ? paths.staffMember(t.contractorId) : null;
 
   return (
     <>
       <PassPrintStyle />
       <PageHeader
-        back={{ to: '/temporary-passes', label: 'Temporary passes' }}
+        back={{ to: paths.tempPasses, label: 'Temporary passes' }}
         eyebrow={`Temporary pass · ${t.reference}`}
         title={
           <span className="flex flex-wrap items-center gap-3">
             <Avatar name={t.holderName} size={44} tone="gold" />
-            {t.holderName}
+            <span className="min-w-0 break-words">{t.holderName}</span>
             <TempStatusBadge status={t.effectiveStatus} />
           </span>
         }
@@ -72,7 +73,7 @@ export default function TempAccessDetailPage() {
               items={[
                 { label: 'Holder', value: holderLink ? <Link to={holderLink} className="font-medium text-forest-700 hover:underline">{t.holderName}</Link> : t.holderName },
                 { label: 'Holder type', value: <Pill>{HOLDER_LABEL[t.holderType]}</Pill> },
-                { label: 'Organization', value: t.holderOrganization ?? '—' },
+                { label: 'Unit or company', value: t.holderOrganization ?? '—' },
                 { label: 'Phone', value: t.holderPhone ?? '—' },
                 { label: 'Site', value: t.locationName },
                 { label: 'Requested by', value: t.sponsoringDepartment ?? '—' },
@@ -91,7 +92,7 @@ export default function TempAccessDetailPage() {
               dense
               rows={t.events as Row[]}
               rowKey={(e) => e.id}
-              rowHref={(e) => `/events/${e.id}`}
+              rowHref={(e) => paths.event(e.id)}
               empty={<EmptyState title="No movement recorded with this pass" />}
               columns={[
                 { key: 'recordedAt', header: 'Recorded', render: (e) => fmtDateTime(e.recordedAt) },
@@ -119,7 +120,7 @@ export default function TempAccessDetailPage() {
                 validFrom={pass.data.validFrom}
                 validUntil={pass.data.validUntil}
                 lines={[
-                  { label: 'Organization', value: pass.data.holderOrganization ?? '—' },
+                  { label: 'Unit or company', value: pass.data.holderOrganization ?? '—' },
                   { label: 'Site', value: pass.data.locationName },
                 ]}
               />

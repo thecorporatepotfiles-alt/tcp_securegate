@@ -58,7 +58,7 @@ export function DeliveryCard({ delivery: d }: { delivery: HomeDelivery }) {
               </>
             ) : (
               <>
-                {d.courierName ? `${d.courierName} · ` : ''}At {d.gateName ?? 'the gate'} since {fmtTime(d.arrivedAt)} ({waitedText(d.arrivedAt)})
+                {d.courierName ? `${d.courierName} · ` : ''}At {d.gateName ?? 'the gate'} since {fmtTime(d.arrivedAt)} <span className="whitespace-nowrap">({waitedText(d.arrivedAt)})</span>
               </>
             )}
           </div>
@@ -66,22 +66,22 @@ export function DeliveryCard({ delivery: d }: { delivery: HomeDelivery }) {
       </div>
       {!held && d.canDecide && (
         <div className="mt-3.5 grid grid-cols-5 gap-2 sm:flex sm:flex-wrap">
-          <Button variant="primary" size="lg" className="col-span-5" icon={<DoorOpen className="size-5" />} loading={allow.isPending} disabled={busy} onClick={() => allow.mutate(undefined)}>
+          <Button variant="primary" size="lg" className="col-span-5" icon={<DoorOpen className="size-5" />} loading={allow.isPending} disabled={busy} onClick={() => allow.mutate(undefined)} aria-label={`Allow to my door: ${from}`}>
             Allow to my door
           </Button>
           {d.canHold && (
-            <OutlineButton tone="neutral" className="col-span-3" icon={<PackageCheck className="size-5" />} loading={hold.isPending} disabled={busy} onClick={() => hold.mutate(undefined)}>
+            <OutlineButton tone="neutral" className="col-span-3" icon={<PackageCheck className="size-5" />} loading={hold.isPending} disabled={busy} onClick={() => hold.mutate(undefined)} aria-label={`Leave at the gate: ${from}`}>
               Leave at the gate
             </OutlineButton>
           )}
-          <OutlineButton tone="danger" className={d.canHold ? 'col-span-2' : 'col-span-5'} icon={<X className="size-5" />} disabled={busy} onClick={() => setDeclining(true)}>
+          <OutlineButton tone="danger" className={d.canHold ? 'col-span-2' : 'col-span-5'} icon={<X className="size-5" />} disabled={busy} onClick={() => setDeclining(true)} aria-label={`Decline: ${from}`}>
             Decline
           </OutlineButton>
         </div>
       )}
       {held && d.canCollect && (
         <div className="mt-3.5">
-          <Button size="lg" className="w-full sm:w-auto" icon={<CheckCheck className="size-5" />} onClick={() => setCollecting(true)}>
+          <Button size="lg" className="w-full sm:w-auto" icon={<CheckCheck className="size-5" />} onClick={() => setCollecting(true)} aria-label={`Mark collected: ${from}`}>
             Mark collected
           </Button>
         </div>
@@ -155,7 +155,7 @@ export function ExpectedDeliveryRow({ delivery }: { delivery: { id: number; comp
         <Link to={paths.delivery(delivery.id)} className="block truncate text-sm font-semibold text-ink hover:underline">
           {delivery.company ?? 'Delivery'}
         </Link>
-        <div className="truncate text-[13px] text-ink-2">{[deliveryCategoryLabel(delivery.category, me.options.deliveryCategories), delivery.description].filter(Boolean).join(' · ')}</div>
+        <div className="text-[13px] break-words text-ink-2">{[deliveryCategoryLabel(delivery.category, me.options.deliveryCategories), delivery.description].filter(Boolean).join(' · ')}</div>
       </div>
       <span className="shrink-0 text-right text-xs text-ink-3">
         Expected

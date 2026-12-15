@@ -6,12 +6,13 @@ import type { Row } from '../lib/types';
 import { GATE_MODE_LABEL, REGISTER_CATEGORY_LABEL, type GateMode, type RegisterCategory } from '../../../shared/constants';
 import { ResultBadge } from '../components/status';
 import { cx } from '../components/ui';
-import { useGateId } from './GateContext';
-import { MODES } from './modes';
+import { useGate, useGateId } from './GateContext';
+import { modeInfo } from './modes';
 import { EmptyGate, GateError, GateSpinner, ScreenHeader, SectionTitle } from './gateUi';
 
 export function RecentEvents() {
   const gateId = useGateId();
+  const { site } = useGate();
   const q = useQuery({ queryKey: ['gate', gateId, 'recent'], queryFn: () => api.get<{ events: Row[]; attempts: Row[] }>(`/gate/${gateId}/recent`), refetchInterval: 15_000 });
   return (
     <>
@@ -67,7 +68,7 @@ export function RecentEvents() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <ResultBadge result={a.result} />
-                        <span className="text-xs text-forest-200/60">{MODES[a.mode as GateMode]?.short ?? GATE_MODE_LABEL[a.mode as GateMode] ?? titleCase(a.mode)}</span>
+                        <span className="text-xs text-forest-200/60">{(a.mode in GATE_MODE_LABEL ? modeInfo(a.mode as GateMode, site?.siteType).short : null) ?? titleCase(a.mode)}</span>
                       </div>
                       <div className="mt-0.5 truncate text-sm text-white">{a.subjectName ?? <span className="font-mono text-forest-200/70">{a.inputDisplay}</span>}</div>
                       <div className="text-xs text-forest-200/60">

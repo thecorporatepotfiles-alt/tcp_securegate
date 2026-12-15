@@ -4,7 +4,7 @@ import { api, type Page } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDate, fmtDateTime, ownerTypeLabel, unitLabel, vehicleCategoryLabel } from '../lib/format';
+import { fmtDate, fmtDateTime, unitLabel, vehicleCategoryLabel } from '../lib/format';
 import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES } from '../../../shared/constants';
@@ -12,7 +12,7 @@ import { ButtonLink, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHea
 import { PresenceBadge, VehicleAuthBadge } from '../components/status';
 import { UnitPicker } from '../components/UnitPicker';
 import { UnitLink, useUnitOccupants } from '../components/people/unitSummary';
-import { FILTER_SELECT, FILTER_UNIT } from '../components/people/peopleText';
+import { FILTER_SELECT, FILTER_UNIT, vehicleOwnerTypeLabel } from '../components/people/peopleText';
 
 // unitCode only labels the unit chip; the server filters by unitId.
 const DEFAULTS = { q: '', category: '', authorizationStatus: '', presence: '', ownerType: '', unitId: '', unitCode: '', sort: '', dir: 'desc', locationId: '' };
@@ -57,7 +57,7 @@ export default function VehiclesPage() {
         }
       />
       <FilterBar>
-        <SearchInput value={filters.q} onChange={(v) => set({ q: v })} placeholder="Search plate, make, owner, unit or slot" />
+        <SearchInput value={filters.q} onChange={(v) => set({ q: v })} placeholder="Plate, owner, unit or slot" className="sm:min-w-[260px]" />
         {can('units.view') && (
           <UnitPicker
             compact
@@ -75,7 +75,7 @@ export default function VehiclesPage() {
           value={filters.ownerType}
           onChange={(e) => set({ ownerType: e.target.value })}
           placeholder="Any owner type"
-          options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: ownerTypeLabel(o) }))}
+          options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: vehicleOwnerTypeLabel(o) }))}
         />
         <Select
           aria-label="Category"
@@ -90,7 +90,7 @@ export default function VehiclesPage() {
           className={FILTER_SELECT}
           value={filters.authorizationStatus}
           onChange={(e) => set({ authorizationStatus: e.target.value })}
-          placeholder="Any authorization"
+          placeholder="All statuses"
           options={VEHICLE_AUTH_STATUSES.map((s) => ({ value: s, label: VEHICLE_AUTH_INFO[s].label }))}
         />
         <Select
@@ -146,7 +146,7 @@ export default function VehiclesPage() {
                   render: (r) => (
                     <div className="min-w-0">
                       <div>{r.ownerDisplay ?? '—'}</div>
-                      <div className="text-xs text-ink-3">{ownerTypeLabel(r.ownerType)}</div>
+                      <div className="text-xs text-ink-3">{vehicleOwnerTypeLabel(r.ownerType)}</div>
                     </div>
                   ),
                 },

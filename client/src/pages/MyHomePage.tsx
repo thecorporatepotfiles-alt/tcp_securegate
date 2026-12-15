@@ -6,7 +6,7 @@ import { ApiError, api, type Page } from '../lib/api';
 import { useAuth, useMe } from '../lib/auth';
 import { siteKindLabel, unitTypeLabel } from '../lib/format';
 import { paths } from '../lib/paths';
-import { Button, Card, EmptyState, ErrorState, Spinner, cx } from '../components/ui';
+import { Button, ButtonLink, Card, EmptyState, ErrorState, Spinner, cx } from '../components/ui';
 import { HOME_KEY, isWorkplace, type HomeData, type HomeUpcomingVisit } from '../components/home/homeTypes';
 import { HomeSection, ListCard, QuietEmpty } from '../components/home/HomeSection';
 import { InsideVisitRow, PendingVisitCard, UpcomingVisitRow, isAtGate } from '../components/home/VisitorCards';
@@ -55,6 +55,7 @@ export default function MyHomePage() {
 
   const noUnit = !hasUnit || (home.error instanceof ApiError && home.error.status === 404);
   if (noUnit) {
+    const host = me.user.role === 'HOST';
     return (
       <>
         <h1 className="mb-6 text-2xl font-semibold tracking-tight text-ink">My home</h1>
@@ -62,7 +63,18 @@ export default function MyHomePage() {
           <EmptyState
             icon={<Home className="size-6" />}
             title="No unit is linked to this account"
-            description="My home shows the visitors, deliveries and daily help of one flat, villa, office or shop. Ask your site manager to link your account to your unit."
+            description={
+              host
+                ? 'My home shows the visitors, deliveries and daily help of one flat, villa, office or shop. Ask your site office to link your account to your unit.'
+                : 'My home is for resident and employee accounts, for their own flat, villa, office or shop. Your role works from its own screens.'
+            }
+            action={
+              host ? undefined : (
+                <ButtonLink to="/" variant="primary">
+                  Go to my start page
+                </ButtonLink>
+              )
+            }
           />
         </Card>
       </>

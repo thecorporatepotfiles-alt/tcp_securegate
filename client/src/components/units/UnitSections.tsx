@@ -83,8 +83,8 @@ export function PeopleCard({ people, showPresence, workplace }: { people: UnitPe
             <MaybeLink to={can('personnel.view') ? paths.person(p.id) : null} className="block truncate text-sm font-medium text-ink">
               {p.name}
             </MaybeLink>
-            <div className="truncate text-xs text-ink-3">
-              {personSubline(p.personType, p.relationship)} · <span className="font-mono">{p.memberCode}</span>
+            <div className="text-xs break-words text-ink-3">
+              {personSubline(p.personType, p.relationship)} · <span className="font-mono whitespace-nowrap">{p.memberCode}</span>
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
@@ -110,7 +110,15 @@ export function VehiclesCard({ vehicles, showPresence, parkingSlots }: { vehicle
             <MaybeLink to={can('vehicles.view') ? paths.vehicle(v.id) : null} className="block truncate font-mono text-[13px] font-semibold tracking-wide text-ink">
               {v.registration}
             </MaybeLink>
-            <div className="truncate text-xs text-ink-3">{[vehicleCategoryLabel(v.category, me.options.vehicleCategories), v.makeModel, v.colour, v.parkingSlot ? `Slot ${v.parkingSlot}` : null].filter(Boolean).join(' · ')}</div>
+            <div className="text-xs break-words text-ink-3">
+              {[vehicleCategoryLabel(v.category, me.options.vehicleCategories), v.makeModel, v.colour].filter(Boolean).join(' · ')}
+              {v.parkingSlot && (
+                <>
+                  {' · '}
+                  <span className="whitespace-nowrap">Slot {v.parkingSlot}</span>
+                </>
+              )}
+            </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             {v.authorizationStatus !== 'AUTHORIZED' && <VehicleAuthBadge status={v.authorizationStatus} />}
@@ -138,8 +146,8 @@ export function StaffCard({ staff, showPresence, workplace }: { staff: UnitStaff
             <MaybeLink to={can('contractors.view') ? paths.staffMember(s.id) : null} className="block truncate text-sm font-medium text-ink">
               {s.name}
             </MaybeLink>
-            <div className="truncate text-xs text-ink-2">{[s.role, staffCategoryLabel(s.category), s.companyName].filter(Boolean).join(' · ')}</div>
-            <div className="truncate text-xs text-ink-3">
+            <div className="text-xs break-words text-ink-2">{[s.role, staffCategoryLabel(s.category), s.companyName].filter(Boolean).join(' · ')}</div>
+            <div className="text-xs break-words text-ink-3">
               {hoursText(s.windowStart, s.windowEnd, s.allowedDays)}
               {s.validUntil ? ` · until ${fmtDate(s.validUntil)}` : ''}
             </div>
@@ -167,9 +175,9 @@ export function VisitsCard({ visits }: { visits: UnitVisit[] }) {
             <MaybeLink to={canOpen ? paths.visit(v.id) : null} className="block truncate text-sm font-medium text-ink">
               {v.visitorName}
             </MaybeLink>
-            <div className="truncate text-xs text-ink-3">
+            <div className="text-xs break-words text-ink-3">
               {dayText(v.visitDate)}
-              {v.expectedArrival ? ` · ${fmtTime(v.expectedArrival)}` : ''} · {v.source === 'WALK_IN' ? 'Walk-in' : 'Invited'} · <span className="font-mono">{v.reference}</span>
+              {v.expectedArrival ? ` · ${fmtTime(v.expectedArrival)}` : ''} · {v.source === 'WALK_IN' ? 'Walk-in' : 'Invited'} · <span className="font-mono whitespace-nowrap">{v.reference}</span>
             </div>
             {v.approvalMethod && (
               <div className="mt-1">
@@ -201,8 +209,8 @@ export function DeliveriesCard({ deliveries }: { deliveries: UnitDelivery[] }) {
             <MaybeLink to={canOpen ? paths.delivery(d.id) : null} className="block truncate text-sm font-medium text-ink">
               {d.company ?? 'Delivery'}
             </MaybeLink>
-            <div className="truncate text-xs text-ink-3">
-              {deliveryCategoryLabel(d.category, me.options.deliveryCategories)} · {d.arrivedAt ? whenText(d.arrivedAt) : 'Not arrived yet'} · <span className="font-mono">{d.reference}</span>
+            <div className="text-xs break-words text-ink-3">
+              {deliveryCategoryLabel(d.category, me.options.deliveryCategories)} · {d.arrivedAt ? whenText(d.arrivedAt) : 'Not arrived yet'} · <span className="font-mono whitespace-nowrap">{d.reference}</span>
             </div>
             {d.collectedAt && <div className="text-xs text-ink-3">Collected {whenText(d.collectedAt)}</div>}
           </div>

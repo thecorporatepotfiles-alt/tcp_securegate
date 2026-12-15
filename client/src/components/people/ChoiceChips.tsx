@@ -41,7 +41,7 @@ export function ChoiceChips<T extends string>({
           </span>
         )}
       </legend>
-      <div className={cards ? 'grid gap-2 sm:grid-cols-3' : 'flex flex-wrap gap-2'}>
+      <div className={cards ? 'grid grid-cols-1 gap-2 sm:grid-cols-3' : 'flex flex-wrap gap-2'}>
         {options.map((o) => {
           const checked = value === o.value;
           return (

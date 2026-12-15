@@ -1,5 +1,5 @@
 import { BadgeCheck, CarFront, HardHat, KeyRound, Package, QrCode, type LucideIcon } from 'lucide-react';
-import type { GateMode } from '../../../shared/constants';
+import type { GateMode, SiteType } from '../../../shared/constants';
 
 export interface ModeInfo {
   mode: GateMode;
@@ -79,7 +79,7 @@ export const MODES: Record<GateMode, ModeInfo> = {
     mode: 'DELIVERY',
     title: 'Delivery / courier',
     short: 'Courier',
-    instruction: 'Enter the delivery reference to verify the courier for entry or exit.',
+    instruction: 'Enter the delivery reference (DL-…) to verify the courier for entry or exit. Register new couriers under Deliveries.',
     inputLabel: 'Delivery reference',
     placeholder: 'e.g. DL-2026-00012',
     icon: Package,
@@ -93,4 +93,33 @@ export const RECORDABLE_MODES: GateMode[] = ['PERSONNEL', 'VISITOR', 'CONTRACTOR
 
 export function isGateMode(v: string | undefined): v is GateMode {
   return !!v && v in MODES;
+}
+
+/** Readable URL segment for each mode: /gate/verify/card, /gate/verify/staff, … */
+const MODE_SLUG: Record<GateMode, string> = { PERSONNEL: 'card', VISITOR: 'visitor', CONTRACTOR: 'staff', TEMPORARY: 'temporary', VEHICLE: 'vehicle', DELIVERY: 'delivery' };
+
+export function verifyPath(mode: GateMode): string {
+  return `/gate/verify/${MODE_SLUG[mode]}`;
+}
+
+/** The mode for a URL segment: the readable slug, or the older code form (/gate/verify/personnel) kept for bookmarks. */
+export function modeFromSlug(slug: string | undefined): GateMode | null {
+  if (!slug) return null;
+  const s = slug.toLowerCase();
+  const bySlug = (Object.keys(MODE_SLUG) as GateMode[]).find((m) => MODE_SLUG[m] === s);
+  if (bySlug) return bySlug;
+  const code = s.toUpperCase();
+  return isGateMode(code) ? code : null;
+}
+
+/**
+ * The mode wording for the gate's site: card checks are for residents at a residential site,
+ * employees at an office complex, and both at a mixed site (site staff everywhere).
+ */
+export function modeInfo(mode: GateMode, siteType?: SiteType | null): ModeInfo {
+  const info = MODES[mode];
+  if (mode !== 'PERSONNEL') return info;
+  if (siteType === 'COMMERCIAL') return { ...info, title: 'Verify employee / staff card', short: 'Employee / staff' };
+  if (siteType === 'MIXED' || siteType == null) return { ...info, title: 'Verify resident, employee or staff card', short: 'Resident / employee' };
+  return info;
 }

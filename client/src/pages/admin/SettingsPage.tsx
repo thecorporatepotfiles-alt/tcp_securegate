@@ -25,61 +25,133 @@ interface SettingRow {
 
 type Kind = 'bool' | 'number' | 'categories' | 'transitions' | 'alertRules' | 'resultList';
 
-const META: Record<string, { label: string; kind: Kind; min?: number; max?: number; unit?: string }> = {
-  'visit.requireSecurityCheck': { label: 'Security verification step before pass', kind: 'bool' },
-  'visit.allowSelfApproval': { label: 'Allow requesters to approve their own visits', kind: 'bool' },
+/**
+ * Labels for each setting, plus a note on how it interacts with others. The description under the label
+ * comes from the server's settings catalogue; a key missing here falls back to a readable form of the key.
+ */
+const META: Record<string, { label: string; kind: Kind; min?: number; max?: number; unit?: string; note?: string }> = {
+  'visit.autoApproveHostInvites': {
+    label: 'Auto-approve host invites',
+    kind: 'bool',
+    note: 'When off, a host’s invite waits for another host of the same unit, or for the site office, to approve it.',
+  },
+  'visit.allowIntercomConfirmation': {
+    label: 'Confirm walk-ins by intercom or phone',
+    kind: 'bool',
+    note: 'The guard must enter the name of the person who confirmed. When off, a visit for a unit without an app account can only be created if a site-staff account can approve it.',
+  },
+  'visit.requireSecurityCheck': { label: 'ID check before a pass is issued', kind: 'bool' },
+  'visit.allowSelfApproval': { label: 'Let the person who registers a visit approve it', kind: 'bool' },
   'visit.passSingleUse': { label: 'Single-use visitor passes', kind: 'bool' },
   'visit.passEarlyMinutes': { label: 'Pass valid before arrival', kind: 'number', min: 0, max: 720, unit: 'minutes' },
-  'visit.passGraceMinutes': { label: 'Pass grace after departure', kind: 'number', min: 0, max: 720, unit: 'minutes' },
+  'visit.passGraceMinutes': { label: 'Pass valid after expected departure', kind: 'number', min: 0, max: 720, unit: 'minutes' },
   'visit.overstayGraceMinutes': { label: 'Overstay grace period', kind: 'number', min: 0, max: 720, unit: 'minutes' },
-  'visit.transitions': { label: 'Visitor status transitions', kind: 'transitions' },
-  'delivery.requireAuthorization': { label: 'Deliveries require authorization', kind: 'bool' },
-  'delivery.ackOverdueHours': { label: 'Receipt acknowledgement alert after', kind: 'number', min: 1, max: 168, unit: 'hours' },
-  'delivery.transitions': { label: 'Delivery status transitions', kind: 'transitions' },
+  'visit.transitions': { label: 'Visitor status changes', kind: 'transitions' },
+  'delivery.requireAuthorization': { label: 'Deliveries need a decision', kind: 'bool', note: 'Deliveries a host registered in advance as expected need no further decision when they arrive.' },
+  'delivery.allowHoldAtGate': {
+    label: 'Hold parcels at the gate',
+    kind: 'bool',
+    note: 'Adds “Leave at the gate” to a host’s delivery choices and lets the gate mark held parcels as collected.',
+  },
+  'delivery.heldUncollectedHours': {
+    label: 'Held-parcel alert after',
+    kind: 'number',
+    min: 1,
+    max: 336,
+    unit: 'hours',
+    note: 'Raises “Parcel at the gate not collected” while that alert type is enabled under Alerts & exceptions.',
+  },
+  'delivery.ackOverdueHours': { label: 'Receipt confirmation alert after', kind: 'number', min: 1, max: 168, unit: 'hours' },
+  'delivery.transitions': { label: 'Delivery status changes', kind: 'transitions' },
   'delivery.categories': { label: 'Delivery categories', kind: 'categories' },
   'vehicle.categories': { label: 'Vehicle categories', kind: 'categories' },
-  'gate.verificationTtlSeconds': { label: 'Verification usable for', kind: 'number', min: 30, max: 1800, unit: 'seconds' },
-  'gate.manualReviewEligible': { label: 'Results eligible for manual review', kind: 'resultList' },
+  'staff.notifyUnitsOnMovement': {
+    label: 'Notify units when staff enter or leave',
+    kind: 'bool',
+    note: 'Hosts see each entry and exit of their daily help, vendors and contractors as an in-app notification. Today’s attendance on My home is shown either way.',
+  },
+  'gate.verificationTtlSeconds': { label: 'Check result usable for', kind: 'number', min: 30, max: 1800, unit: 'seconds' },
+  'gate.manualReviewEligible': { label: 'Results a guard may refer for manual review', kind: 'resultList' },
   'gate.manualReviewValidityMinutes': { label: 'Approved manual review valid for', kind: 'number', min: 5, max: 240, unit: 'minutes' },
-  'gate.guardCanAuthorizeDelivery': { label: 'Gate operators may authorize deliveries', kind: 'bool' },
+  'gate.guardCanAuthorizeDelivery': { label: 'Guards and reception may decide deliveries', kind: 'bool' },
   'alerts.rules': { label: 'Alert rules', kind: 'alertRules' },
   'alerts.repeatedFailureThreshold': { label: 'Repeated-failure threshold', kind: 'number', min: 2, max: 50, unit: 'failures' },
   'alerts.repeatedFailureWindowMinutes': { label: 'Repeated-failure window', kind: 'number', min: 1, max: 240, unit: 'minutes' },
   'exceptions.unresolvedHours': { label: 'Unresolved exception alert after', kind: 'number', min: 1, max: 720, unit: 'hours' },
 };
 
-/** Descriptions come from the server's settings catalogue; in the browser edition those rules run inside this page. */
-function settingDescription(text: string): string {
-  return serverCopy(text, text.replace('(server-enforced)', "(enforced by SecureGate's rules running in this page)"));
+/** A readable label for a setting this page has no entry for ("visit.someNewRule" → "Some new rule"). */
+function fallbackLabel(key: string): string {
+  const last = key.split('.').pop() ?? key;
+  const words = last.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const SECTIONS: { id: string; label: string; keys: string[] }[] = [
-  { id: 'visitors', label: 'Visitor workflow', keys: ['visit.requireSecurityCheck', 'visit.allowSelfApproval', 'visit.passSingleUse', 'visit.passEarlyMinutes', 'visit.passGraceMinutes', 'visit.overstayGraceMinutes', 'visit.transitions'] },
-  { id: 'deliveries', label: 'Delivery workflow', keys: ['delivery.requireAuthorization', 'delivery.ackOverdueHours', 'delivery.categories', 'delivery.transitions'] },
-  { id: 'gate', label: 'Gate operations', keys: ['gate.verificationTtlSeconds', 'gate.manualReviewValidityMinutes', 'gate.guardCanAuthorizeDelivery', 'gate.manualReviewEligible', 'vehicle.categories'] },
-  { id: 'alerts', label: 'Alerts & exceptions', keys: ['alerts.repeatedFailureThreshold', 'alerts.repeatedFailureWindowMinutes', 'exceptions.unresolvedHours', 'alerts.rules'] },
+/** Descriptions come from the server's settings catalogue; in the browser edition those rules run inside this page. */
+function settingDescription(text: string): string {
+  const inPage = "(enforced by SecureGate's rules running in this page)";
+  return serverCopy(text, text.replace('(server-enforced)', inPage).replace('(enforced by the server)', inPage));
+}
+
+const SECTIONS: { id: string; label: string; intro: string; keys: string[] }[] = [
+  {
+    id: 'visitors',
+    label: 'Visitors',
+    intro: 'How invites, walk-ins and visitor passes are approved and how long passes stay valid.',
+    keys: [
+      'visit.autoApproveHostInvites',
+      'visit.allowIntercomConfirmation',
+      'visit.requireSecurityCheck',
+      'visit.allowSelfApproval',
+      'visit.passSingleUse',
+      'visit.passEarlyMinutes',
+      'visit.passGraceMinutes',
+      'visit.overstayGraceMinutes',
+      'visit.transitions',
+    ],
+  },
+  {
+    id: 'deliveries',
+    label: 'Deliveries',
+    intro: 'Who decides on a delivery, parcels held at the gate, and the categories offered in forms.',
+    keys: ['delivery.requireAuthorization', 'delivery.allowHoldAtGate', 'delivery.heldUncollectedHours', 'delivery.ackOverdueHours', 'gate.guardCanAuthorizeDelivery', 'delivery.categories', 'delivery.transitions'],
+  },
+  {
+    id: 'gate',
+    label: 'Gate & staff',
+    intro: 'Gate checks, manual reviews, notifications about daily help and vendors, and vehicle categories.',
+    keys: ['staff.notifyUnitsOnMovement', 'gate.verificationTtlSeconds', 'gate.manualReviewValidityMinutes', 'gate.manualReviewEligible', 'vehicle.categories'],
+  },
+  {
+    id: 'alerts',
+    label: 'Alerts & exceptions',
+    intro: 'Which alerts are raised, how severe they are, and when open exceptions raise one.',
+    keys: ['alerts.repeatedFailureThreshold', 'alerts.repeatedFailureWindowMinutes', 'exceptions.unresolvedHours', 'alerts.rules'],
+  },
 ];
 
 export default function SettingsPage() {
   const q = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api.get<SettingRow[]>('/admin/settings') });
   const [section, setSection] = useState('visitors');
   const byKey = useMemo(() => new Map((q.data ?? []).map((s) => [s.key, s])), [q.data]);
+  const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
 
   return (
     <>
       <PageHeader
         title="Workflow settings"
-        subtitle={`${serverCopy('Configurable rules enforced by the server.', "Configurable rules applied by SecureGate's server code running in this page.")} Defaults are safe demonstration values, not operational policy — the site operator must approve final settings.`}
+        subtitle={`${serverCopy('Rules enforced by the server for every site in the organization.', "Rules applied by SecureGate's server code, running in this page, for every site in the organization.")} The defaults are demonstration values, not operational policy: the site operator must approve the final settings.`}
       />
       <Tabs value={section} onChange={setSection} tabs={SECTIONS.map((s) => ({ value: s.id, label: s.label }))} />
+      <p className="mb-4 text-sm text-ink-2">{current.intro}</p>
       {q.isLoading ? (
         <Spinner />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {SECTIONS.find((s) => s.id === section)!
-            .keys.map((k) => byKey.get(k))
+          {current.keys
+            .map((k) => byKey.get(k))
             .filter((s): s is SettingRow => !!s)
             .map((s) => (
               <SettingEditor key={s.key} setting={s} />
@@ -91,7 +163,7 @@ export default function SettingsPage() {
 }
 
 function SettingEditor({ setting }: { setting: SettingRow }) {
-  const meta = META[setting.key] ?? { label: setting.key, kind: 'number' as Kind };
+  const meta = META[setting.key] ?? { label: fallbackLabel(setting.key), kind: (typeof setting.value === 'boolean' ? 'bool' : 'number') as Kind };
   const id = useId();
   const [draft, setDraft] = useState<unknown>(setting.value);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +180,7 @@ function SettingEditor({ setting }: { setting: SettingRow }) {
   const validate = (): string | null => {
     if (meta.kind === 'number') {
       const n = draft as number;
-      if (!Number.isInteger(n) || n < (meta.min ?? 0) || n > (meta.max ?? Infinity)) return `Enter a whole number between ${meta.min} and ${meta.max}`;
+      if (!Number.isInteger(n) || n < (meta.min ?? 0) || n > (meta.max ?? Infinity)) return meta.max === undefined ? 'Enter a whole number' : `Enter a whole number between ${meta.min ?? 0} and ${meta.max}`;
     }
     if (meta.kind === 'categories') {
       const list = draft as { code: string; label: string }[];
@@ -159,7 +231,7 @@ function SettingEditor({ setting }: { setting: SettingRow }) {
       {meta.kind === 'bool' && (
         <BoolEditor
           labelledBy={`${id}-label`}
-          describedBy={`${id}-desc`}
+          describedBy={meta.note ? `${id}-desc ${id}-note` : `${id}-desc`}
           value={draft as boolean}
           saving={save.isPending}
           onChange={(v) => {
@@ -170,9 +242,20 @@ function SettingEditor({ setting }: { setting: SettingRow }) {
       )}
       {meta.kind === 'number' && (
         <div className="flex items-center gap-2">
-          <Input type="number" aria-label={meta.label} className="w-32" min={meta.min} max={meta.max} value={String(draft ?? '')} onChange={(e) => setDraft(e.target.value === '' ? NaN : Number(e.target.value))} />
+          <Input
+            type="number"
+            inputMode="numeric"
+            aria-label={meta.label}
+            aria-describedby={meta.note ? `${id}-desc ${id}-note` : `${id}-desc`}
+            className="w-32"
+            min={meta.min}
+            max={meta.max}
+            value={Number.isNaN(draft) ? '' : String(draft ?? '')}
+            onChange={(e) => setDraft(e.target.value === '' ? NaN : Number(e.target.value))}
+          />
           <span className="text-sm text-ink-3">
-            {meta.unit} ({meta.min}–{meta.max})
+            {meta.unit}
+            {meta.max !== undefined && ` (${meta.min ?? 0}–${meta.max})`}
           </span>
         </div>
       )}
@@ -188,9 +271,14 @@ function SettingEditor({ setting }: { setting: SettingRow }) {
           note={
             setting.key.startsWith('visit')
               ? `Inside / Exited / Overdue are only reached through recorded gate events and authorized corrections; Approved only through an approval decision. Removing a transition blocks the matching action ${serverCopy('on the server', 'in SecureGate')}.`
-              : 'Each delivery action still checks its own preconditions (for example, receipt can only be acknowledged once authorized).'
+              : 'Each delivery action still checks its own conditions: for example, receipt can only be confirmed once the delivery is allowed in, and a parcel held at the gate keeps its own collected step.'
           }
         />
+      )}
+      {meta.note && (
+        <p id={`${id}-note`} className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-ink-3">
+          {meta.note}
+        </p>
       )}
     </Card>
   );

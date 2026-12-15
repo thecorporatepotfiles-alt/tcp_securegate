@@ -41,7 +41,7 @@ export function VehicleRegisterForm({ gateId, registration, onRegistered, onCanc
         <CarFront className="size-5 text-gold-400" aria-hidden />
         <h3 className="text-base font-semibold text-white">Register this vehicle</h3>
       </div>
-      <GateNote>New vehicles are registered as <strong className="text-white">Pending</strong>. Entry still requires an authorized link (approved visit or delivery), administrator authorization, or a manual review.</GateNote>
+      <GateNote>New vehicles are registered as <strong className="text-white">Pending</strong>. Entry still needs an approved visit or delivery, authorization by the site office, or a manual review.</GateNote>
       <div className="grid gap-4 sm:grid-cols-2">
         <GateInput label="Registration number" required value={form.registration} onChange={(e) => setForm((f) => ({ ...f, registration: e.target.value.toUpperCase() }))} />
         <GateSelect label="Category" required value={form.category} onChange={set('category')} options={me.options.vehicleCategories.map((c) => ({ value: c.code, label: c.label }))} />

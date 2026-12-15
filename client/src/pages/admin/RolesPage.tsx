@@ -13,7 +13,6 @@ interface RoleRow {
   code: RoleCode;
   name: string;
   description: string;
-  rank: number;
   allLocations: boolean;
   permissions: Permission[];
   activeUsers: number;
@@ -23,6 +22,8 @@ interface RolesResponse {
   roles: RoleRow[];
   permissions: { code: Permission; group: string; description: string }[];
   lockedAdminPermissions: Permission[];
+  /** The most the HOST role may hold (hosts only ever see their own unit). Older servers do not send it. */
+  hostPermissionCeiling?: Permission[];
   canEdit: boolean;
 }
 
@@ -74,14 +75,18 @@ export default function RolesPage() {
   if (q.isLoading) return <Spinner />;
   if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const { roles, lockedAdminPermissions, canEdit } = q.data;
+  const hostCeiling = q.data.hostPermissionCeiling ?? null;
   const isLocked = (p: Permission) => role === 'SYSTEM_ADMIN' && lockedAdminPermissions.includes(p);
-  const isBlocked = (p: Permission) => role === 'AUDITOR' && !auditorAllowed(p);
+  /** Permissions the server refuses for this role: write access for the auditor, anything beyond the ceiling for hosts. */
+  const isBlocked = (p: Permission) => (role === 'AUDITOR' && !auditorAllowed(p)) || (role === 'HOST' && !!hostCeiling && !hostCeiling.includes(p));
+  const blockedHeld = [...draft].filter(isBlocked);
+  const blockedReason = role === 'HOST' ? 'Not available to hosts' : 'Not available to a read-only role';
 
   return (
     <>
       <PageHeader
         title="Roles & permissions"
-        subtitle={`${serverCopy('Permissions are enforced by the server on every request.', "Permissions are checked by SecureGate's server code, running in this page, on every request.")} Location scope is applied separately: local roles never gain access to other locations.`}
+        subtitle={`${serverCopy('Permissions are enforced by the server on every request.', "Permissions are checked by SecureGate's server code, running in this page, on every request.")} Site scope is applied separately: site roles never gain access to other sites, and hosts only ever see their own unit.`}
       />
       {!canEdit && <Notice tone="info" className="mb-4">You can view role permissions but not change them.</Notice>}
       <Tabs
@@ -104,8 +109,8 @@ export default function RolesPage() {
                 <span className="font-medium tabular-nums">{current.activeUsers}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-3">Location scope</span>
-                <span className="font-medium">{current.allLocations ? 'All locations' : 'Assigned locations only'}</span>
+                <span className="text-ink-3">Scope</span>
+                <span className="text-right font-medium">{current.code === 'HOST' ? 'Own unit only' : current.allLocations ? 'All sites' : 'Assigned sites only'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-ink-3">Permissions</span>
@@ -119,12 +124,29 @@ export default function RolesPage() {
             )}
             {role === 'AUDITOR' && (
               <Notice tone="warning" className="mt-4">
-                The Auditor role is read-only: only view permissions and report export can be granted.
+                This role is read-only: only view permissions and report export can be granted.
+              </Notice>
+            )}
+            {role === 'HOST' && (
+              <Notice tone="info" className="mt-4" title="Hosts see only their own unit">
+                {hostCeiling ? (
+                  <>
+                    The most this role can hold is {hostCeiling.map(permissionLabel).join(', ')}. Site-wide views such as who is inside, the gate register, reports and directories cannot be
+                    granted to hosts.
+                  </>
+                ) : (
+                  'Site-wide views such as who is inside, the gate register, reports and directories cannot be granted to hosts.'
+                )}
+              </Notice>
+            )}
+            {blockedHeld.length > 0 && (
+              <Notice tone="warning" className="mt-4" title="Remove before saving">
+                {blockedHeld.map(permissionLabel).join(', ')} {blockedHeld.length === 1 ? 'is' : 'are'} not applied to this role and cannot be saved for it.
               </Notice>
             )}
             {canEdit && (
               <div className="mt-5 flex flex-col gap-2">
-                <Button variant="primary" icon={<Save className="size-4" />} disabled={!dirty} onClick={() => setConfirm(true)}>
+                <Button variant="primary" icon={<Save className="size-4" />} disabled={!dirty || blockedHeld.length > 0} onClick={() => setConfirm(true)}>
                   Review & save
                 </Button>
                 <Button disabled={!dirty} onClick={() => setDraft(new Set(current.permissions))}>
@@ -148,7 +170,7 @@ export default function RolesPage() {
                               {isLocked(p.code) && <Lock className="size-3 text-ink-3" aria-label="Locked" />}
                             </span>
                           }
-                          hint={permissionLabel(p.code)}
+                          hint={isBlocked(p.code) ? `${permissionLabel(p.code)} · ${blockedReason}` : permissionLabel(p.code)}
                           checked={draft.has(p.code)}
                           disabled={!canEdit || isLocked(p.code) || (isBlocked(p.code) && !draft.has(p.code))}
                           onChange={(v) =>
@@ -195,7 +217,7 @@ export default function RolesPage() {
         footer={
           <>
             <Button onClick={() => setConfirm(false)}>Cancel</Button>
-            <Button variant="primary" loading={save.isPending} disabled={!dirty} onClick={() => save.mutate(undefined)}>
+            <Button variant="primary" loading={save.isPending} disabled={!dirty || blockedHeld.length > 0} onClick={() => save.mutate(undefined)}>
               Save permissions
             </Button>
           </>

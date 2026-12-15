@@ -5,7 +5,7 @@ import { Building2, Save } from 'lucide-react';
 import { ApiError, api } from '../lib/api';
 import { useLocationScope } from '../lib/location';
 import { useUnsavedChangesGuard } from '../lib/browserRouting';
-import { siteKindLabel, unitLabel } from '../lib/format';
+import { shortSiteName, siteKindLabel, unitLabel } from '../lib/format';
 import { paths } from '../lib/paths';
 import type { UnitBlock } from '../lib/types';
 import { UNIT_STATUSES, UNIT_STATUS_INFO, UNIT_TYPES, UNIT_TYPE_LABEL, type UnitStatus, type UnitType } from '../../../shared/constants';
@@ -215,7 +215,9 @@ function UnitForm({ unit }: { unit: UnitView | null }) {
           <CardHeader title="Where it is" />
           <div className="grid gap-4 sm:grid-cols-2">
             {unit ? (
-              <Input label="Site" readOnly value={`${unit.locationName} · ${siteKindLabel('LOCATION', unit.siteType)}`} hint="A unit stays at its site." />
+              <Input label="Site" readOnly value={shortSiteName(unit.locationName)} hint={`${siteKindLabel('LOCATION', unit.siteType)} · a unit stays at its site`} />
+            ) : sites.length === 1 ? (
+              <Input id="unit-locationId" label="Site" readOnly value={shortSiteName(sites[0].name)} hint={`${siteKindLabel(sites[0].kind, sites[0].siteType)} · the site your account manages`} />
             ) : (
               <Select
                 id="unit-locationId"
@@ -224,7 +226,7 @@ function UnitForm({ unit }: { unit: UnitView | null }) {
                 value={form.locationId}
                 onChange={(e) => update({ locationId: e.target.value })}
                 error={errors.locationId}
-                options={sites.map((s) => ({ value: s.id, label: `${s.name} · ${siteKindLabel(s.kind, s.siteType)}` }))}
+                options={sites.map((s) => ({ value: s.id, label: `${shortSiteName(s.name)} · ${siteKindLabel(s.kind, s.siteType)}` }))}
               />
             )}
             <div>
@@ -239,7 +241,7 @@ function UnitForm({ unit }: { unit: UnitView | null }) {
                 onChange={(e) => update({ block: e.target.value })}
                 error={errors.block}
                 placeholder="e.g. Tower A"
-                hint={blockNames.length ? `At ${site ? site.name.replace(/\s*\(Demo\)$/, '') : 'this site'}: ${blockNames.join(', ')}` : undefined}
+                hint={blockNames.length ? `At ${site ? shortSiteName(site.name) : 'this site'}: ${blockNames.join(', ')}` : undefined}
               />
               <datalist id={blocksListId}>
                 {blockNames.map((b) => (

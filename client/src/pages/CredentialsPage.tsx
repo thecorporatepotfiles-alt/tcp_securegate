@@ -54,7 +54,7 @@ export default function CredentialsPage() {
           className={FILTER_SELECT}
           value={values.type}
           onChange={(e) => set({ type: e.target.value })}
-          placeholder="All card and tag types"
+          placeholder="All types"
           options={CREDENTIAL_TYPES.map((t) => ({ value: t, label: credentialTypeLabel(t) }))}
         />
         <Select
@@ -74,8 +74,8 @@ export default function CredentialsPage() {
           value={temporary}
           onChange={(e) => set({ temporary: e.target.value })}
           options={[
-            { value: '', label: 'Permanent & temporary' },
-            { value: 'true', label: 'Temporary cards only' },
+            { value: '', label: 'All cards' },
+            { value: 'true', label: 'Temporary only' },
           ]}
         />
       </FilterBar>

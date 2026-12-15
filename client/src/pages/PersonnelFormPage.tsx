@@ -30,7 +30,7 @@ function Section({ title, description, children }: { title: string; description?
     <section className="border-t border-line pt-5 first:border-t-0 first:pt-0">
       <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
       {description && <p className="mt-0.5 text-[13px] text-ink-3">{description}</p>}
-      <div className="mt-4 grid gap-5 sm:grid-cols-2">{children}</div>
+      <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2">{children}</div>
     </section>
   );
 }
@@ -146,8 +146,9 @@ export default function PersonnelFormPage() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
-    if (!editId && !/^[A-Za-z0-9-/]{3,30}$/.test(form.memberCode.trim())) errs.memberCode = 'Use 3–30 letters, digits, - or /';
+    // In the order the fields appear, so focus moves to the first one that needs attention.
     if (!form.fullName.trim()) errs.fullName = 'Enter the full name';
+    if (!editId && !/^[A-Za-z0-9-/]{3,30}$/.test(form.memberCode.trim())) errs.memberCode = 'Use 3–30 letters, digits, - or /';
     if (!form.locationId) errs.locationId = 'Choose the site';
     if (needsUnit && !unit) errs.unitId = `Choose the ${type === 'EMPLOYEE' ? 'office or shop' : 'flat or villa'} at ${site?.name ?? 'this site'}`;
     if (form.accessValidFrom && form.accessValidUntil && form.accessValidUntil < form.accessValidFrom) errs.accessValidUntil = 'Must be on or after the valid-from date';
@@ -251,7 +252,7 @@ export default function PersonnelFormPage() {
                       if (errors.unitId) setErrors((x) => ({ ...x, unitId: '' }));
                     }}
                     error={errors.unitId}
-                    placeholder={type === 'EMPLOYEE' ? 'Office code or company, e.g. B2-305' : 'Flat code or family, e.g. A-1204'}
+                    placeholder={type === 'EMPLOYEE' ? 'Office code or company' : 'Flat code or family'}
                     hint={
                       unitTypeMismatch
                         ? `This is a ${unitTypeLabel(unit?.unitType).toLowerCase()}. ${type === 'EMPLOYEE' ? 'Employees usually belong to an office or shop.' : 'Residents usually belong to a flat or villa.'}`
@@ -305,7 +306,7 @@ export default function PersonnelFormPage() {
             <Section title="Access" description="Gate checks of this person’s access cards follow these dates and sites.">
               {(otherSites.length > 0 || keptAuthorized.length > 0) && (
                 <Field label="Other sites with access" hint="Their own site always has access." className="sm:col-span-2">
-                  <div className="grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 rounded-lg border border-line p-3 sm:grid-cols-2">
                     {otherSites.length === 0 ? (
                       <p className="text-xs text-ink-3 sm:col-span-2">Access to other sites is managed by their site managers and is kept as it is.</p>
                     ) : (

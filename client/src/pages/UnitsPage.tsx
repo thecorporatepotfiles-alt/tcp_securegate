@@ -168,6 +168,7 @@ export default function UnitsPage() {
                         <div className="min-w-0">
                           <div className="font-semibold whitespace-nowrap text-ink">{r.code}</div>
                           <div className={cx('text-[13px]', r.occupantName ? 'text-ink-2' : 'text-ink-3')}>{r.occupantName ?? 'No occupant recorded'}</div>
+                          {showSite && <div className="text-xs text-ink-3 lg:hidden">{shortSiteName(r.locationName)}</div>}
                           <div className="text-xs text-ink-3 md:hidden">
                             {[unitTypeLabel(r.unitType), r.block].join(' · ')}
                             <span className="sm:hidden"> · {r.hostCount ? `${r.hostCount} app account${r.hostCount === 1 ? '' : 's'}` : 'No app account'}</span>

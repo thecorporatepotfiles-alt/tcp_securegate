@@ -8,7 +8,7 @@ import type { VisitDecisionRoute } from '../../../../shared/constants';
 import { useAction } from '../toast';
 import { Button, Input, Modal, Notice, Textarea, cx } from '../ui';
 import { HOME_KEY, isWorkplace, type HomeUnit } from './homeTypes';
-import { addToTime, apiFieldErrors, roundedTime } from './homeFormat';
+import { addToTime, apiFieldErrors, focusFirstInvalid, roundedTime } from './homeFormat';
 import { VisitPassView } from './VisitPassDialog';
 
 interface CreatedVisit {
@@ -54,6 +54,7 @@ export function InviteGuestDialog({ open, onClose, unit, autoApprove }: { open: 
       for (const [k, v] of Object.entries(fe)) mapped[k.replace(/^visitor\./, '').replace(/^vehicle\.registration$/, 'vehicle')] = v;
       setErrors(mapped);
       setServerError(Object.keys(mapped).length ? null : e instanceof ApiError ? e.message : 'The invite could not be sent. Try again.');
+      if (Object.keys(mapped).length) focusFirstInvalid('invite-guest');
     },
   });
 
@@ -74,7 +75,10 @@ export function InviteGuestDialog({ open, onClose, unit, autoApprove }: { open: 
     else if (form.visitDate === today && form.departureTime <= nowLocalTime()) errs.departureTime = 'This time has already passed';
     if (form.vehicle.trim() && form.vehicle.trim().length < 4) errs.vehicle = 'Enter the full number';
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) {
+      focusFirstInvalid('invite-guest');
+      return;
+    }
     save.mutate({
       locationId: unit.locationId,
       hostUnitId: unit.id,

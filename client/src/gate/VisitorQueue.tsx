@@ -1,46 +1,62 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, PhoneCall, ScanLine } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { fmtTime } from '../lib/format';
-import type { Row } from '../lib/types';
-import { VisitStatusBadge } from '../components/status';
+import { ApprovalMethodBadge } from '../components/status';
 import { useToast } from '../components/toast';
-import { cx } from '../components/ui';
+import { Badge, cx } from '../components/ui';
 import { useGateId } from './GateContext';
-import { EmptyGate, GateButton, GateError, GateSpinner, ScreenHeader } from './gateUi';
+import { useGateHome } from './GateHome';
+import { IntercomConfirm } from './IntercomConfirm';
+import { EmptyGate, GateButton, GateError, GateNote, GateSpinner, GateTabs, GateTag, ScreenHeader, focusAfterRefresh } from './gateUi';
+import { AT_GATE_UNDECIDED, decisionText, gateVisitStatus, visitUnitLabel, visitVerifyLink, type GateVisit } from './gateTypes';
 
 type Filter = 'all' | 'waiting' | 'expected' | 'inside';
 const FILTERS: { value: Filter; label: string; statuses: string[] | null }[] = [
   { value: 'all', label: 'All', statuses: null },
-  { value: 'waiting', label: 'Waiting for action', statuses: ['ARRIVED', 'HOST_NOTIFIED', 'WAITING'] },
+  { value: 'waiting', label: 'Waiting at the gate', statuses: AT_GATE_UNDECIDED },
   { value: 'expected', label: 'Expected / approved', statuses: ['EXPECTED', 'APPROVED'] },
   { value: 'inside', label: 'Inside', statuses: ['INSIDE', 'OVERDUE'] },
 ];
 
-const WAIT_TEXT: Record<string, string> = {
-  ARRIVED: 'Arrived — host not yet notified.',
-  HOST_NOTIFIED: 'Host notified — awaiting host acknowledgement.',
-  WAITING: 'Host acknowledged — awaiting authorization.',
-};
-
+/**
+ * Today's visitors at this gate's site. A walk-in waits for its unit ("Waiting for A-1204 · Mehta
+ * family"): the unit's app accounts approve in the app, or the guard confirms with the unit by
+ * intercom, naming who confirmed. Approved visitors are verified by reference before entry.
+ */
 export function VisitorQueue() {
   const gateId = useGateId();
   const navigate = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
+  const home = useGateHome(gateId);
+  const intercomAllowed = home.data?.options?.allowIntercomConfirmation !== false;
   const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['gate', gateId, 'visitors'], queryFn: () => api.get<Row[]>(`/gate/${gateId}/visitors`), refetchInterval: 15_000 });
+  const [intercomFor, setIntercomFor] = useState<number | null>(null);
+  const triggers = useRef(new Map<number, HTMLButtonElement>());
+  const items = useRef(new Map<number, HTMLLIElement>());
+  const restoreFocusTo = useRef<number | null>(null);
+  const q = useQuery({ queryKey: ['gate', gateId, 'visitors'], queryFn: () => api.get<GateVisit[]>(`/gate/${gateId}/visitors`), refetchInterval: 15_000 });
 
-  const arrive = async (v: Row) => {
+  // Closing the intercom form returns focus to the button that opened it.
+  useEffect(() => {
+    if (intercomFor == null && restoreFocusTo.current != null) {
+      triggers.current.get(restoreFocusTo.current)?.focus();
+      restoreFocusTo.current = null;
+    }
+  }, [intercomFor]);
+
+  const arrive = async (v: GateVisit) => {
     setBusy(v.id);
     setError(null);
     try {
       await api.post(`/gate/visits/${v.id}/arrive`, { gateId });
-      toast.success(`Arrival recorded and host notified for ${v.visitorName}`);
-      qc.invalidateQueries({ queryKey: ['gate', gateId] });
+      toast.success(`Arrival recorded for ${v.visitorName}; ${v.hostUnitCode ? `${v.hostUnitCode} notified` : 'host notified'}`);
+      focusAfterRefresh(items.current.get(v.id) ?? null, qc.invalidateQueries({ queryKey: ['gate', gateId] }));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -48,93 +64,142 @@ export function VisitorQueue() {
     }
   };
 
-  const verifyLink = (v: Row, action: 'ENTRY' | 'EXIT') =>
-    `/gate/verify/visitor?input=${encodeURIComponent(v.reference)}&method=REFERENCE&action=${action}&return=/gate/visitors`;
-
-  const rows = (q.data ?? []).filter((v) => {
-    const f = FILTERS.find((x) => x.value === filter)!;
-    return !f.statuses || f.statuses.includes(v.status);
-  });
+  const all = q.data ?? [];
+  const current = FILTERS.find((x) => x.value === filter)!;
+  const rows = all.filter((v) => !current.statuses || current.statuses.includes(v.status));
 
   return (
     <>
-      <ScreenHeader title="Visitor queue" subtitle="Today's visitors for this location. Refreshes every 15 seconds." />
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="tablist">
-        {FILTERS.map((f) => {
-          const n = (q.data ?? []).filter((v) => !f.statuses || f.statuses.includes(v.status)).length;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              role="tab"
-              aria-selected={filter === f.value}
-              onClick={() => setFilter(f.value)}
-              className={cx(
-                'min-h-12 shrink-0 rounded-xl px-4 text-[15px] font-semibold whitespace-nowrap transition-colors',
-                filter === f.value ? 'bg-gold-400 text-forest-950' : 'border border-white/10 bg-forest-900 text-forest-200 hover:bg-forest-800',
-              )}
-            >
-              {f.label} <span className="ml-1 opacity-70">{n}</span>
-            </button>
-          );
-        })}
-      </div>
-      {error && (
-        <div className="mb-3">
-          <GateError>{error}</GateError>
-        </div>
-      )}
-      {q.isLoading ? (
-        <GateSpinner />
-      ) : q.isError ? (
-        <GateError>{errorMessage(q.error)}</GateError>
-      ) : rows.length === 0 ? (
-        <EmptyGate title="No visitors in this view">Pre-registered visitors for today and walk-ins waiting at the gate appear here.</EmptyGate>
-      ) : (
-        <ul className="space-y-3">
-          {rows.map((v) => (
-            <li key={v.id} className="rounded-2xl border border-white/10 bg-forest-900 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
+      <ScreenHeader title="Visitor queue" subtitle="Today’s visitors at this site. Refreshes every 15 seconds." />
+      <GateTabs
+        label="Show visitors"
+        layout="scroll"
+        value={filter}
+        onChange={setFilter}
+        tabs={FILTERS.map((f) => ({ value: f.value, label: f.label, count: q.data ? all.filter((v) => !f.statuses || f.statuses.includes(v.status)).length : null }))}
+      >
+        {error && (
+          <div className="mb-3">
+            <GateError>{error}</GateError>
+          </div>
+        )}
+        {q.isLoading ? (
+          <GateSpinner />
+        ) : q.isError ? (
+          <GateError>{errorMessage(q.error)}</GateError>
+        ) : rows.length === 0 ? (
+          <EmptyGate title="No visitors in this view">Visitors invited for today and walk-ins waiting for their unit appear here.</EmptyGate>
+        ) : (
+          <ul className="space-y-3">
+            {rows.map((v) => {
+              const unit = visitUnitLabel(v);
+              const waiting = AT_GATE_UNDECIDED.includes(v.status);
+              const gateRoute = v.decisionRoute === 'GATE';
+              const canIntercom = waiting && intercomAllowed;
+              const decision = decisionText(v);
+              const status = gateVisitStatus(v);
+              return (
+                <li
+                  key={v.id}
+                  ref={(el) => {
+                    if (el) items.current.set(v.id, el);
+                    else items.current.delete(v.id);
+                  }}
+                  tabIndex={-1}
+                  className={cx('rounded-2xl border bg-forest-900 p-4 outline-none focus-visible:ring-2 focus-visible:ring-gold-400', waiting && gateRoute ? 'border-gold-400/50' : 'border-white/10')}
+                >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-semibold text-white">{v.visitorName}</span>
-                    <VisitStatusBadge status={v.status} />
-                    {v.source === 'WALK_IN' && <span className="rounded-full border border-white/15 px-2 py-0.5 text-xs text-forest-200">Walk-in</span>}
+                    <span className="text-lg font-semibold break-words text-white">{v.visitorName}</span>
+                    <Badge tone={status.tone}>{status.label}</Badge>
+                    {v.source === 'WALK_IN' && <GateTag>Walk-in</GateTag>}
+                    {v.approvalMethod && !waiting && <ApprovalMethodBadge method={v.approvalMethod} />}
                   </div>
-                  <div className="mt-1 text-sm text-forest-200/80">
-                    {v.visitorCompany ? `${v.visitorCompany} · ` : ''}Host {v.hostName} · {v.destination}
+                  {unit && (
+                    <div className={cx('mt-1.5 flex items-start gap-1.5 text-[15px] font-semibold', waiting ? 'text-gold-300' : 'text-white')}>
+                      <Building2 className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      <span className="min-w-0 break-words">{waiting ? `Waiting for ${unit}` : `For ${unit}`}</span>
+                    </div>
+                  )}
+                  <div className="mt-1 text-sm break-words text-forest-200/80">
+                    {[v.visitorCompany, v.purpose, v.unitHostCount > 0 || !v.hostUnitCode ? `Host ${v.hostName}` : null, !v.hostUnitCode ? v.destination : null].filter(Boolean).join(' · ')}
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-forest-200/60">
+                  <div className="mt-0.5 font-mono text-xs break-words text-forest-200/70">
                     {v.reference} · expected {fmtTime(v.expectedArrival)}–{fmtTime(v.expectedDeparture)}
                     {v.arrivedAt ? ` · arrived ${fmtTime(v.arrivedAt)}` : ''}
                   </div>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {/* Arrival is recorded once: an approved visit that has arrived (every walk-in) only needs verifying. */}
-                {(v.status === 'EXPECTED' || (v.status === 'APPROVED' && !v.arrivedAt)) && (
-                  <GateButton loading={busy === v.id} onClick={() => arrive(v)}>
-                    Mark arrived{v.status === 'APPROVED' ? ' & notify host' : ''}
-                  </GateButton>
-                )}
-                {v.status === 'APPROVED' && (
-                  <GateButton variant="success" onClick={() => navigate(verifyLink(v, 'ENTRY'))}>
-                    Verify by reference
-                  </GateButton>
-                )}
-                {(v.status === 'INSIDE' || v.status === 'OVERDUE') && (
-                  <GateButton variant="info" onClick={() => navigate(verifyLink(v, 'EXIT'))}>
-                    Verify & record exit
-                  </GateButton>
-                )}
-                {WAIT_TEXT[v.status] && <span className="text-sm text-gold-300">{WAIT_TEXT[v.status]}</span>}
-                {v.status === 'EXPECTED' && <span className="text-sm text-forest-200/70">Not yet authorized — entry not permitted.</span>}
-                {v.status === 'APPROVED' && v.arrivedAt && <span className="text-sm text-forest-200/70">Arrival recorded — verify by reference to admit.</span>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                  {v.approvalMethod === 'INTERCOM' && v.intercomConfirmedBy && <div className="mt-1 text-sm text-forest-200/90">Confirmed by intercom with {v.intercomConfirmedBy}.</div>}
+                  {decision && (
+                    <p className={cx('mt-2 text-sm', gateRoute && waiting ? 'text-gold-200' : waiting ? 'text-gold-300' : 'text-forest-200/80')}>
+                      {decision}
+                      {waiting && ' Entry is not permitted yet.'}
+                    </p>
+                  )}
+                  {waiting && gateRoute && !intercomAllowed && <p className="mt-1 text-sm text-forest-200/80">Confirmation by intercom is turned off. Ask the site office to approve the visit.</p>}
+
+                  {intercomFor === v.id && canIntercom ? (
+                    <div className="mt-3">
+                      <IntercomConfirm
+                        visit={v}
+                        gateId={gateId}
+                        onCancel={() => {
+                          restoreFocusTo.current = v.id;
+                          setIntercomFor(null);
+                        }}
+                        onDone={(r) => {
+                          setIntercomFor(null);
+                          toast.success(`${r.visitorName} approved by intercom with ${r.intercomConfirmedBy ?? 'the unit'}${r.passNumber ? ` · pass ${r.passNumber}` : ''}`);
+                          focusAfterRefresh(items.current.get(v.id) ?? null, qc.invalidateQueries({ queryKey: ['gate', gateId] }));
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {/* Arrival is recorded once: an approved visit that has arrived (every walk-in) only needs verifying. */}
+                      {(v.status === 'EXPECTED' || (v.status === 'APPROVED' && !v.arrivedAt)) && (
+                        <GateButton loading={busy === v.id} onClick={() => arrive(v)}>
+                          {v.status === 'APPROVED' ? 'Mark arrived & notify unit' : 'Mark arrived & ask the unit'}
+                        </GateButton>
+                      )}
+                      {canIntercom && (
+                        <GateButton
+                          ref={(el) => {
+                            if (el) triggers.current.set(v.id, el);
+                            else triggers.current.delete(v.id);
+                          }}
+                          variant={gateRoute ? 'gold' : 'solid'}
+                          icon={<PhoneCall className={cx('size-5', !gateRoute && 'text-gold-400')} aria-hidden />}
+                          onClick={() => setIntercomFor(v.id)}
+                          aria-label={`Confirm by intercom: ${v.visitorName}`}
+                        >
+                          Confirm by intercom
+                        </GateButton>
+                      )}
+                      {v.status === 'APPROVED' && (
+                        <GateButton variant="success" icon={<ScanLine className="size-5" aria-hidden />} onClick={() => navigate(visitVerifyLink(v.reference, 'ENTRY'))}>
+                          Verify &amp; record entry
+                        </GateButton>
+                      )}
+                      {(v.status === 'INSIDE' || v.status === 'OVERDUE') && (
+                        <GateButton variant="info" onClick={() => navigate(visitVerifyLink(v.reference, 'EXIT'))}>
+                          Verify &amp; record exit
+                        </GateButton>
+                      )}
+                      {v.status === 'APPROVED' && v.arrivedAt && <span className="text-sm text-forest-200/70">At the gate: verify by reference to admit.</span>}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </GateTabs>
+      <div className="mt-5">
+        <GateNote>
+          {intercomAllowed
+            ? 'Approval comes from the unit in the app, or from the unit by intercom or phone, recorded with the name of the person who confirmed. Every confirmation is in the audit trail.'
+            : 'Approval comes from the unit (or the site office) in the app. Confirmation by intercom is turned off for this organization.'}
+        </GateNote>
+      </div>
     </>
   );
 }

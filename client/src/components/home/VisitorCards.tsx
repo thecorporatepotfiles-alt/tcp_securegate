@@ -89,7 +89,7 @@ export function PendingVisitCard({ visit, unitType }: { visit: HomePendingVisit;
               <li className="flex items-start gap-1.5 font-medium text-warn">
                 <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 <span>
-                  {gate ? `At ${gate}` : 'At the gate'} · since {fmtTime(visit.arrivedAt)} ({waitedText(visit.arrivedAt)})
+                  {gate ? `At ${gate}` : 'At the gate'} · since {fmtTime(visit.arrivedAt)} <span className="whitespace-nowrap">({waitedText(visit.arrivedAt)})</span>
                 </span>
               </li>
             ) : (
@@ -116,10 +116,10 @@ export function PendingVisitCard({ visit, unitType }: { visit: HomePendingVisit;
       </div>
       {visit.canDecide ? (
         <div className="mt-3.5 grid grid-cols-2 gap-2 sm:max-w-md">
-          <Button variant="primary" size="lg" icon={<Check className="size-5" />} loading={approve.isPending} disabled={busy} onClick={() => approve.mutate(undefined)}>
+          <Button variant="primary" size="lg" icon={<Check className="size-5" />} loading={approve.isPending} disabled={busy} onClick={() => approve.mutate(undefined)} aria-label={`Approve ${visit.visitorName}`}>
             Approve
           </Button>
-          <OutlineButton tone="danger" icon={<X className="size-5" />} disabled={busy} onClick={() => setDeclining(true)}>
+          <OutlineButton tone="danger" icon={<X className="size-5" />} disabled={busy} onClick={() => setDeclining(true)} aria-label={`Decline ${visit.visitorName}`}>
             Decline
           </OutlineButton>
         </div>
@@ -160,7 +160,7 @@ export function UpcomingVisitRow({ visit, onShowPass }: { visit: HomeUpcomingVis
         <div className="truncate text-[13px] text-ink-2">
           {dayText(visit.visitDate)} · {windowText(visit.expectedArrival, visit.expectedDeparture)}
         </div>
-        <div className="truncate text-xs text-ink-3">{[visit.purpose, visit.visitorCompany].filter(Boolean).join(' · ') || '—'}</div>
+        <div className="text-xs break-words text-ink-3">{[visit.purpose, visit.visitorCompany].filter(Boolean).join(' · ') || '—'}</div>
       </div>
       {visit.hasPass ? (
         <Button size="sm" icon={<QrCode className="size-4" />} onClick={() => onShowPass(visit)} aria-label={`Show pass for ${visit.visitorName}`}>

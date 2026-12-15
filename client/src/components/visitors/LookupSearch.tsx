@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Search, X } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -39,6 +39,17 @@ export function LookupSearch<T extends { id: number }>({
   const [debounced, setDebounced] = useState('');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const inputId = useId();
+  const labelId = useId();
+  // Clearing the choice swaps it for the search input; focus follows so keyboard users stay in place.
+  const inputRef = useRef<HTMLInputElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!selected && refocus.current) {
+      refocus.current = false;
+      inputRef.current?.focus();
+    }
+  }, [selected]);
   useEffect(() => {
     const t = window.setTimeout(() => setDebounced(text.trim()), 250);
     return () => window.clearTimeout(t);
@@ -56,28 +67,53 @@ export function LookupSearch<T extends { id: number }>({
   });
 
   if (selected) {
+    // The choice is not a form control, so it is a group named by the field's title rather than a <label>.
     return (
-      <Field label={label} hint={hint} error={error} required={required}>
+      <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1.5">
+        <div id={labelId} className="text-[13px] font-medium text-ink-2">
+          {label}
+          {required && (
+            <span className="ml-0.5 text-bad" aria-hidden>
+              *
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-3 rounded-lg border border-forest-200 bg-forest-50/60 px-3 py-2">
           <div className="min-w-0 flex-1 text-sm">{renderSelected(selected)}</div>
-          <button type="button" onClick={onClear} className="rounded-md p-1 text-ink-3 hover:bg-white hover:text-ink" aria-label="Clear selection">
+          <button
+            type="button"
+            onClick={() => {
+              refocus.current = true;
+              onClear();
+            }}
+            className="rounded-md p-1 text-ink-3 hover:bg-white hover:text-ink"
+            aria-label={`Clear ${label.toLowerCase()}`}
+          >
             <X className="size-4" />
           </button>
         </div>
-      </Field>
+        {error ? (
+          <p className="text-xs text-bad" role="alert">
+            {error}
+          </p>
+        ) : hint ? (
+          <p className="text-xs text-ink-3">{hint}</p>
+        ) : null}
+      </div>
     );
   }
 
   const items = q.data ?? [];
   return (
-    <Field label={label} hint={hint} error={error} required={required}>
+    <Field label={label} hint={hint} error={error} required={required} htmlFor={inputId}>
       <div className="relative" ref={ref}>
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
         <input
+          ref={inputRef}
+          id={inputId}
           type="search"
           value={text}
           placeholder={placeholder ?? 'Type at least 2 characters…'}
-          aria-label={label}
           aria-invalid={!!error}
           onFocus={() => setOpen(true)}
           onChange={(e) => {

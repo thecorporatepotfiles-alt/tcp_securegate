@@ -27,7 +27,7 @@ export function StaffTodayList({ staff }: { staff: HomeStaff[] }) {
             <Avatar name={s.name} size={36} tone="gold" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold text-ink">{s.name}</div>
-              <div className="truncate text-[13px] text-ink-2">{[s.role, hoursText(s.windowStart, s.windowEnd, s.allowedDays)].filter(Boolean).join(' · ')}</div>
+              <div className="text-[13px] break-words text-ink-2">{[s.role, hoursText(s.windowStart, s.windowEnd, s.allowedDays)].filter(Boolean).join(' · ')}</div>
               <div className={cx('text-xs', attendance ? 'font-medium text-ink-2' : 'text-ink-3')}>{attendance ?? (expected ? 'Not in yet today' : 'Not expected today')}</div>
             </div>
             {s.inside ? <Badge tone="success">Inside</Badge> : s.firstEntryAt ? <Badge tone="neutral" icon={false}>Left</Badge> : <Badge tone="neutral" icon={false}>{expected ? 'Not in' : 'Day off'}</Badge>}
@@ -81,8 +81,14 @@ export function VehiclesList({ vehicles }: { vehicles: HomeVehicle[] }) {
           </span>
           <div className="min-w-0 flex-1">
             <div className="truncate font-mono text-[13px] font-semibold tracking-wide text-ink">{v.registration}</div>
-            <div className="truncate text-xs text-ink-3">
-              {[vehicleCategoryLabel(v.category, me.options.vehicleCategories), v.makeModel, v.colour, v.parkingSlot ? `Slot ${v.parkingSlot}` : null].filter(Boolean).join(' · ')}
+            <div className="text-xs break-words text-ink-3">
+              {[vehicleCategoryLabel(v.category, me.options.vehicleCategories), v.makeModel, v.colour].filter(Boolean).join(' · ')}
+              {v.parkingSlot && (
+                <>
+                  {' · '}
+                  <span className="whitespace-nowrap">Slot {v.parkingSlot}</span>
+                </>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">

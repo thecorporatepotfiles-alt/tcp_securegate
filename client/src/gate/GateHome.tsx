@@ -11,6 +11,7 @@ import {
   History,
   KeyRound,
   Package,
+  PackageCheck,
   QrCode,
   ShieldAlert,
   UserPlus,
@@ -22,12 +23,15 @@ import { useAuth } from '../lib/auth';
 import { fmtTime } from '../lib/format';
 import type { Row } from '../lib/types';
 import { cx } from '../components/ui';
-import { useGateId } from './GateContext';
+import { useGate, useGateId } from './GateContext';
 import { GateSpinner } from './gateUi';
+import { verifyPath } from './modes';
 
 export interface GateHomeData {
   gate: { id: number; code: string; name: string; gateType: string; locationId: number; locationName: string };
   generatedAt: string;
+  /** What the gate may offer (organization settings). Absent on older servers. */
+  options?: { allowIntercomConfirmation: boolean; allowHoldAtGate: boolean };
   insideByCategory: Record<string, number>;
   counts: {
     eventsToday: number;
@@ -35,6 +39,8 @@ export interface GateHomeData {
     visitorsWaiting: number;
     visitorsExpectedToday: number;
     deliveriesOpen: number;
+    /** Parcels left at the gate and not collected yet. */
+    parcelsHeld?: number;
     openAlerts: number | null;
     myPendingReviews: number;
     myApprovedReviews: number;
@@ -80,6 +86,7 @@ function TileLink({ t }: { t: Tile }) {
 
 export function GateHome() {
   const gateId = useGateId();
+  const { site } = useGate();
   const { can } = useAuth();
   const home = useGateHome(gateId);
   const reviews = useQuery({
@@ -89,23 +96,36 @@ export function GateHome() {
   });
   const c = home.data?.counts;
   const inside = home.data?.insideByCategory ?? {};
-  const contractorsInside = (inside.CONTRACTOR ?? 0) + (inside.VENDOR ?? 0) + (inside.SERVICE ?? 0);
+  const staffInside = (inside.CONTRACTOR ?? 0) + (inside.VENDOR ?? 0) + (inside.SERVICE ?? 0);
   const approved = (reviews.data?.items ?? []).filter((r) => r.status === 'APPROVED');
   const pending = (reviews.data?.items ?? []).filter((r) => r.status === 'PENDING');
 
+  const commercial = site?.siteType === 'COMMERCIAL';
+  const byUnit = commercial ? 'By office or company' : site?.siteType === 'RESIDENTIAL' ? 'By flat or family' : 'By unit or occupant';
+  const holdAllowed = home.data?.options?.allowHoldAtGate !== false;
   const tiles: Tile[] = [
-    { to: '/gate/verify/personnel', title: 'Verify Resident / Staff', hint: 'Access card / mock reader', icon: BadgeCheck, primary: true },
-    { to: '/gate/verify/visitor', title: 'Scan Visitor QR', hint: 'Pass QR or visit reference', icon: QrCode, primary: true },
+    {
+      to: verifyPath('PERSONNEL'),
+      title: commercial ? 'Verify Employee / Staff' : site?.siteType === 'RESIDENTIAL' ? 'Verify Resident / Staff' : 'Verify Access Card',
+      hint: commercial || site?.siteType === 'RESIDENTIAL' ? 'Access card / mock reader' : 'Residents, employees, staff',
+      icon: BadgeCheck,
+      primary: true,
+    },
+    { to: verifyPath('VISITOR'), title: 'Scan Visitor QR', hint: 'Pass QR or visit reference', icon: QrCode, primary: true },
     { to: '/gate/record/ENTRY', title: 'Record Entry', hint: 'Choose type, verify, record', icon: ArrowDownLeft },
     { to: '/gate/record/EXIT', title: 'Record Exit', hint: 'Choose type, verify, record', icon: ArrowUpRight },
-    { to: '/gate/verify/contractor', title: 'Verify Staff & Vendors', hint: 'Daily help, vendors, contractors', icon: HardHat },
-    { to: '/gate/verify/temporary', title: 'Verify Temporary Pass', hint: 'Movers, interiors, forgotten cards', icon: KeyRound },
-    { to: '/gate/verify/vehicle', title: 'Register Vehicle', hint: 'Plate check, entry & exit', icon: CarFront },
-    { to: '/gate/deliveries', title: 'Register Delivery', hint: 'Arrivals, entry, departure', icon: Package, badge: c?.deliveriesOpen },
-    { to: '/gate/walk-in', title: 'Visitor Arrival', hint: 'Walk-in without a pass', icon: UserPlus },
-    { to: '/gate/visitors', title: 'Visitor Queue', hint: 'Expected, waiting, inside', icon: Users, badge: c?.visitorsWaiting },
-    { to: '/gate/recent', title: 'View Recent Events', hint: 'This gate, latest first', icon: History },
+    { to: '/gate/walk-in', title: 'Walk-in Visitor', hint: `${byUnit}; unit is asked`, icon: UserPlus },
+    { to: '/gate/visitors', title: 'Visitor Queue', hint: 'Waiting for units, intercom, inside', icon: Users, badge: c?.visitorsWaiting },
+    { to: verifyPath('CONTRACTOR'), title: 'Verify Staff & Vendors', hint: 'Daily help, vendors, contractors', icon: HardHat },
+    { to: verifyPath('TEMPORARY'), title: 'Verify Temporary Pass', hint: 'Movers, interiors, forgotten cards', icon: KeyRound },
+    { to: '/gate/deliveries', title: 'Register Delivery', hint: `${byUnit}; couriers in & out`, icon: Package, badge: c?.deliveriesOpen },
   ];
+  if (holdAllowed || (c?.parcelsHeld ?? 0) > 0)
+    tiles.push({ to: '/gate/deliveries?tab=held', title: 'Held Parcels', hint: 'Left at the gate; mark collected', icon: PackageCheck, badge: c?.parcelsHeld });
+  tiles.push(
+    { to: verifyPath('VEHICLE'), title: 'Vehicle Entry & Exit', hint: 'Plate check against the register', icon: CarFront },
+    { to: '/gate/recent', title: 'View Recent Events', hint: 'This gate, latest first', icon: History },
+  );
   if (can('alerts.view')) tiles.push({ to: '/gate/alerts', title: 'Review Alerts', hint: 'Open alerts at this site', icon: ShieldAlert, badge: c?.openAlerts, badgeTone: 'red' });
 
   return (
@@ -116,7 +136,10 @@ export function GateHome() {
         <Link to="/gate/reviews" className="flex items-center gap-3 rounded-2xl border border-[#5fd39a]/40 bg-[#1f8a5f]/20 px-4 py-3 text-white hover:bg-[#1f8a5f]/30">
           <ClipboardList className="size-6 text-[#5fd39a]" aria-hidden />
           <span className="text-[15px]">
-            <strong>{approved.length} manual review{approved.length > 1 ? 's' : ''} approved</strong> — record the approved movement now.
+            <strong>
+              {approved.length} manual review{approved.length > 1 ? 's' : ''} approved
+            </strong>{' '}
+            — record the approved movement now.
           </span>
         </Link>
       )}
@@ -143,14 +166,15 @@ export function GateHome() {
         {home.isLoading ? (
           <GateSpinner />
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-9">
             {[
-              ['Residents & staff', inside.PERSONNEL ?? 0],
+              [commercial ? 'Employees & staff' : site?.siteType === 'RESIDENTIAL' ? 'Residents & staff' : 'Residents, employees & staff', inside.PERSONNEL ?? 0],
               ['Visitors', inside.VISITOR ?? 0],
-              ['Contractors', contractorsInside],
-              ['Temporary', inside.TEMPORARY ?? 0],
+              ['Staff & vendors', staffInside],
+              ['Temporary passes', inside.TEMPORARY ?? 0],
               ['Couriers', inside.DELIVERY ?? 0],
               ['Vehicles', inside.VEHICLE ?? 0],
+              ['Parcels held', c?.parcelsHeld ?? 0],
               ['Gate events today', c?.eventsToday ?? 0],
               ['Failed checks today', c?.failuresToday ?? 0],
             ].map(([label, value]) => (

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, ClipboardList, Clock, RotateCcw, ScanLine, ShieldX, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Building2, CheckCircle2, ClipboardList, Clock, RotateCcw, ScanLine, ShieldX, XCircle } from 'lucide-react';
 import { api, errorMessage } from '../lib/api';
 import { serverCopy } from '../lib/edition';
 import { fmtRelative, fmtTime } from '../lib/format';
@@ -9,6 +9,7 @@ import { VERIFICATION_METHOD_LABEL, type GateMode, type ResultCode, type Subject
 import { Avatar, cx } from '../components/ui';
 import { SimulatedTag } from '../components/status';
 import { GateButton, GateError, GateInput, GateNote, GateSelect, GateTextarea, fmtCountdown, useSecondsLeft } from './gateUi';
+import { useGateHome } from './GateHome';
 import { VehicleRegisterForm } from './VehicleRegisterForm';
 
 export type EventType = 'ENTRY' | 'EXIT';
@@ -52,6 +53,32 @@ function ResultIcon({ tone, className }: { tone: Tone; className?: string }) {
   return <ShieldX className={className} aria-hidden />;
 }
 
+/** Lines that say which unit a visitor is for, or which units daily help and vendors serve: shown first and larger. */
+const UNIT_LINES = ['Unit', 'Units served'];
+
+function UnitLine({ label, value }: { label: string; value: string }) {
+  const codes = label === 'Units served' ? value.split(/,\s*/).filter(Boolean) : [];
+  return (
+    <div className="mt-4 rounded-xl border border-gold-400/30 bg-gold-400/[0.06] px-4 py-3">
+      <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-gold-300 uppercase">
+        <Building2 className="size-4" aria-hidden />
+        {label}
+      </div>
+      {codes.length > 1 ? (
+        <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label={label}>
+          {codes.map((c) => (
+            <li key={c} className="rounded-lg bg-white/10 px-2.5 py-1 text-[15px] font-semibold text-white">
+              {c}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="mt-0.5 text-lg font-semibold break-words text-white">{value}</div>
+      )}
+    </div>
+  );
+}
+
 function PresenceLine({ p }: { p: VerifyResult['presence'] }) {
   if (p.state === 'INSIDE')
     return (
@@ -66,6 +93,18 @@ function PresenceLine({ p }: { p: VerifyResult['presence'] }) {
       </span>
     );
   return <span>No movement recorded yet</span>;
+}
+
+/**
+ * A visitor result of NOT_APPROVED covers several cases that need different instructions. The
+ * server tells them apart only in its message: awaiting approval (EXPECTED, ARRIVED, HOST_NOTIFIED,
+ * WAITING) is the one case the visitor queue can help with; a declined visit gets no note beyond
+ * "Do not admit" (intercom confirmation never overrides the unit's decision).
+ */
+function visitorNotApprovedNote(message: string): 'AWAITING' | 'ID_CHECK' | null {
+  if (/awaiting approval/i.test(message)) return 'AWAITING';
+  if (/id check pending/i.test(message)) return 'ID_CHECK';
+  return null;
 }
 
 export function ResultPanel({
@@ -101,6 +140,9 @@ export function ResultPanel({
   const verified = result.result === 'VERIFIED';
   const exitOnly = !verified && result.allowedActions.includes('EXIT');
   const isVehicle = result.mode === 'VEHICLE';
+  const home = useGateHome(gateId);
+  const intercomAllowed = home.data?.options?.allowIntercomConfirmation !== false;
+  const visitNote = result.subject?.type === 'VISITOR' && result.result === 'NOT_APPROVED' ? visitorNotApprovedNote(result.message) : null;
 
   return (
     <div className="space-y-4">
@@ -129,13 +171,20 @@ export function ResultPanel({
                   <div className="font-mono text-sm text-forest-200/80">{result.subject.reference}</div>
                 </div>
               </div>
-              <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-                {result.subject.lines.map((l) => (
-                  <div key={l.label} className="min-w-0">
-                    <dt className="text-xs text-forest-200/60">{l.label}</dt>
-                    <dd className="text-[15px] break-words text-white">{l.value}</dd>
-                  </div>
+              {result.subject.lines
+                .filter((l) => UNIT_LINES.includes(l.label) && l.value && l.value !== '—')
+                .map((l) => (
+                  <UnitLine key={l.label} label={l.label} value={l.value} />
                 ))}
+              <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                {result.subject.lines
+                  .filter((l) => !(UNIT_LINES.includes(l.label) && l.value && l.value !== '—'))
+                  .map((l) => (
+                    <div key={l.label} className="min-w-0">
+                      <dt className="text-xs text-forest-200/60">{l.label}</dt>
+                      <dd className="text-[15px] break-words text-white">{l.value}</dd>
+                    </div>
+                  ))}
               </dl>
             </div>
             <div className="space-y-2 text-sm text-forest-200/80 lg:w-72">
@@ -170,9 +219,19 @@ export function ResultPanel({
           </div>
           {isVehicle && (
             <div className="mb-4 grid gap-3 sm:grid-cols-3">
-              <GateInput label="Driver reference (optional)" value={extras.driverReference ?? ''} onChange={(e) => setExtras((x) => ({ ...x, driverReference: e.target.value }))} placeholder="Name or ID of driver" />
+              <GateInput
+                label="Driver reference (optional)"
+                value={extras.driverReference ?? ''}
+                onChange={(e) => setExtras((x) => ({ ...x, driverReference: e.target.value }))}
+                placeholder="Name or ID of driver"
+              />
               <GateInput label="Purpose (optional)" value={extras.purpose ?? ''} onChange={(e) => setExtras((x) => ({ ...x, purpose: e.target.value }))} />
-              <GateInput label="Sponsoring department (optional)" value={extras.sponsoringDepartment ?? ''} onChange={(e) => setExtras((x) => ({ ...x, sponsoringDepartment: e.target.value }))} />
+              <GateInput
+                label="Visiting (unit or team, optional)"
+                value={extras.sponsoringDepartment ?? ''}
+                onChange={(e) => setExtras((x) => ({ ...x, sponsoringDepartment: e.target.value }))}
+                placeholder="e.g. A-1204 or Housekeeping"
+              />
               <p className="text-xs text-gold-300 sm:col-span-3">Recording a vehicle does not mark its occupants inside. Verify each person separately.</p>
             </div>
           )}
@@ -218,6 +277,21 @@ export function ResultPanel({
         </div>
       )}
 
+      {visitNote === 'AWAITING' && (
+        <GateNote tone="gold">
+          This visit has not been approved yet. Open the{' '}
+          <Link to="/gate/visitors" className="font-semibold text-white underline underline-offset-2">
+            visitor queue
+          </Link>{' '}
+          {intercomAllowed
+            ? 'to mark an invited visitor arrived (the unit is asked in the app) or to confirm with the unit by intercom.'
+            : 'to mark an invited visitor arrived; the unit (or the site office) decides in the app.'}
+        </GateNote>
+      )}
+      {visitNote === 'ID_CHECK' && (
+        <GateNote tone="gold">The visit is approved, but its ID check has not been recorded, so no pass has been issued yet. The site office records the ID check.</GateNote>
+      )}
+
       {result.result === 'UNREGISTERED_VEHICLE' &&
         (registering ? (
           <VehicleRegisterForm
@@ -253,7 +327,8 @@ export function ResultPanel({
       )}
       {review && (
         <GateNote tone="gold">
-          Referred for manual review as <strong className="font-mono text-white">{review.reference}</strong> — status: <strong className="text-white">pending decision</strong>. An authorized supervisor must decide; nothing is recorded until they approve and you record the movement.{' '}
+          Referred for manual review as <strong className="font-mono text-white">{review.reference}</strong> — status: <strong className="text-white">pending decision</strong>. An authorized
+          supervisor must decide; nothing is recorded until they approve and you record the movement.{' '}
           <Link to="/gate/reviews" className="font-semibold text-white underline">
             View my manual reviews
           </Link>

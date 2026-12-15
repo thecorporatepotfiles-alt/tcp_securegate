@@ -10,8 +10,8 @@ import type { GateMode } from '../../../shared/constants';
 import { SimulatedTag } from '../components/status';
 import { cx } from '../components/ui';
 import { GateButton, GateError, GateInput, ScreenHeader } from './gateUi';
-import { useGateId } from './GateContext';
-import { MODES, isGateMode } from './modes';
+import { useGate, useGateId } from './GateContext';
+import { modeFromSlug, modeInfo } from './modes';
 import { QrScanner } from './QrScanner';
 import { Keypad } from './Keypad';
 import { SamplesPanel, type DemoSample } from './SamplesPanel';
@@ -26,14 +26,15 @@ function friendlyError(e: unknown): string {
 
 export function VerifyFlow() {
   const params = useParams();
-  const modeParam = params.mode?.toUpperCase();
-  if (!isGateMode(modeParam)) return <div className="text-white">Unknown record type.</div>;
-  return <VerifyFlowInner key={modeParam} mode={modeParam} />;
+  const mode = modeFromSlug(params.mode);
+  if (!mode) return <div className="text-white">Unknown record type.</div>;
+  return <VerifyFlowInner key={mode} mode={mode} />;
 }
 
 function VerifyFlowInner({ mode }: { mode: GateMode }) {
   const gateId = useGateId();
-  const info = MODES[mode];
+  const { site } = useGate();
+  const info = modeInfo(mode, site?.siteType);
   const [sp] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();

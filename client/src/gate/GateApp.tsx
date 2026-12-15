@@ -17,7 +17,7 @@ import { EmptyGate, ScreenHeader } from './gateUi';
 function GateRoutes() {
   const { gateId } = useGate();
   if (gateId == null) {
-    return <EmptyGate title="No gate available">Your account is not assigned to any active gate. Ask a location administrator to assign one.</EmptyGate>;
+    return <EmptyGate title="No gate available">Your account is not assigned to any active gate. Ask the site manager to assign one.</EmptyGate>;
   }
   return (
     <Routes>

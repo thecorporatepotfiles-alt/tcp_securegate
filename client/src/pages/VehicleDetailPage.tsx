@@ -3,17 +3,20 @@ import { useQuery } from '@tanstack/react-query';
 import { CarFront, Pencil } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fmtDate, fmtDateTime, ownerTypeLabel, vehicleCategoryLabel } from '../lib/format';
+import { useLocationScope } from '../lib/location';
+import { fmtDate, fmtDateTime, vehicleCategoryLabel } from '../lib/format';
 import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { ButtonLink, Card, CardHeader, ErrorState, KeyValue, Notice, PageHeader, Pill, Spinner } from '../components/ui';
 import { DeliveryStatusBadge, PresenceBadge, VehicleAuthBadge, VisitStatusBadge } from '../components/status';
 import { MovementTable } from '../components/MovementTable';
 import { UnitLink, useUnitDetail } from '../components/people/unitSummary';
+import { vehicleOwnerTypeLabel } from '../components/people/peopleText';
 
 export default function VehicleDetailPage() {
   const id = Number(useParams().id);
   const { me } = useAuth();
+  const { locations } = useLocationScope();
   const q = useQuery({ queryKey: ['vehicles', 'detail', id], queryFn: () => api.get<Row>(`/vehicles/${id}`) });
   // The vehicle row carries the unit code only; the unit gives its occupant ("A-1204 · Mehta family").
   const unit = useUnitDetail(q.data?.unitId ?? null);
@@ -25,12 +28,14 @@ export default function VehicleDetailPage() {
   const otherSites = (v.authorizedLocations as Row[]).filter((l) => l.id !== v.locationId);
   const linkedVisits = (v.linkedVisits ?? []) as Row[];
   const linkedDeliveries = (v.linkedDeliveries ?? []) as Row[];
+  // Only the vehicle's own site can change it; one merely authorized at this account's site is read-only here.
+  const canEdit = !!v.canManage && locations.some((l) => l.id === v.locationId);
 
   return (
     <>
       <PageHeader
         back={{ to: paths.vehicles, label: 'Vehicles' }}
-        eyebrow={`Vehicle · ${ownerTypeLabel(v.ownerType)}`}
+        eyebrow={`Vehicle · ${vehicleOwnerTypeLabel(v.ownerType)}`}
         title={
           <span className="flex flex-wrap items-center gap-3">
             <span className="flex size-11 items-center justify-center rounded-full bg-forest-100 text-forest-700">
@@ -42,7 +47,7 @@ export default function VehicleDetailPage() {
         }
         subtitle={[catLabel, v.makeModel, v.colour].filter(Boolean).join(' · ')}
         actions={
-          v.canManage && (
+          canEdit && (
             <ButtonLink to={`${paths.vehicle(id)}/edit`} icon={<Pencil className="size-4" />}>
               Edit
             </ButtonLink>
@@ -62,7 +67,7 @@ export default function VehicleDetailPage() {
               { label: 'Category', value: catLabel },
               { label: 'Make / model', value: v.makeModel },
               { label: 'Colour', value: v.colour },
-              { label: 'Owner type', value: ownerTypeLabel(v.ownerType) },
+              { label: 'Owner type', value: vehicleOwnerTypeLabel(v.ownerType) },
               {
                 label: 'Owner',
                 value: ownerLink ? (

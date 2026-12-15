@@ -1,5 +1,5 @@
 import { CREDENTIAL_STATUS_INFO, RESIDENT_RELATIONSHIPS, type CredentialStatus, type PersonType } from '../../../../shared/constants';
-import { titleCase } from '../../lib/format';
+import { ownerTypeLabel, titleCase } from '../../lib/format';
 
 /** Person type choices with a one-line explanation, for the people form. */
 export const PERSON_TYPE_CHOICES: { value: PersonType; label: string; description: string }[] = [
@@ -35,6 +35,14 @@ export function cardHolderTypeLabel(holderType?: string | null): string {
   if (holderType === 'PERSONNEL') return 'Resident / employee / staff';
   if (holderType === 'CONTRACTOR') return 'Staff & vendors';
   return titleCase(holderType);
+}
+
+/**
+ * Vehicle owner type. PERSONNEL covers residents, employees and site staff, so it reads
+ * "Resident / employee / staff" here (the shared label omits site staff); the rest use the shared labels.
+ */
+export function vehicleOwnerTypeLabel(code?: string | null): string {
+  return code === 'PERSONNEL' ? 'Resident / employee / staff' : ownerTypeLabel(code);
 }
 
 const CARD_HISTORY_LABEL: Record<string, string> = {

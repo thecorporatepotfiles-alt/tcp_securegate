@@ -5,7 +5,7 @@ import { addDaysStr, todayLocal, unitLabel, zonedIso } from '../../lib/format';
 import { useAction } from '../toast';
 import { Button, Input, Modal, Notice, Select } from '../ui';
 import { HOME_KEY, type HomeUnit } from './homeTypes';
-import { apiFieldErrors, roundedTime } from './homeFormat';
+import { apiFieldErrors, focusFirstInvalid, roundedTime } from './homeFormat';
 
 /** The courier is often unknown in advance; the gate sees this until the parcel arrives. */
 const UNKNOWN_COURIER = 'Not known yet';
@@ -44,6 +44,7 @@ export function ExpectDeliveryDialog({ open, onClose, unit }: { open: boolean; o
       const fe = apiFieldErrors(e);
       setErrors(fe);
       setServerError(Object.keys(fe).length ? null : e instanceof ApiError ? e.message : 'The delivery could not be registered. Try again.');
+      if (Object.keys(fe).length) focusFirstInvalid('expect-delivery');
     },
   });
 
@@ -61,7 +62,10 @@ export function ExpectDeliveryDialog({ open, onClose, unit }: { open: boolean; o
     if (!form.date || form.date < today) errs.date = 'Pick today or a later date';
     else if (form.date > addDaysStr(today, 60)) errs.date = 'Up to 60 days ahead';
     setErrors(errs);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) {
+      focusFirstInvalid('expect-delivery');
+      return;
+    }
     save.mutate({
       company: form.company.trim(),
       category: form.category,

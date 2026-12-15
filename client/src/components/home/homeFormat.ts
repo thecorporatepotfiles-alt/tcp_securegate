@@ -101,3 +101,8 @@ export function apiFieldErrors(err: unknown): Record<string, string> {
   if (!details?.fields) return {};
   return Object.fromEntries(details.fields.map((f) => [f.path, f.message]));
 }
+
+/** Move focus to the first invalid field of a form once the errors have rendered. */
+export function focusFirstInvalid(formId: string): void {
+  window.requestAnimationFrame(() => (document.querySelector(`#${formId} [aria-invalid="true"]`) as HTMLElement | null)?.focus());
+}

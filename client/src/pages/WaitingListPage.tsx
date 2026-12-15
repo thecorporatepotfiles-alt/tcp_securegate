@@ -4,27 +4,29 @@ import { RefreshCw, Timer } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDate, fmtDateTime, fmtRelative, fmtTime, todayLocal } from '../lib/format';
+import { fmtDate, fmtDateTime, fmtRelative, fmtTime, todayLocal, unitLabel } from '../lib/format';
 import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import type { Tone } from '../../../shared/constants';
 import { Avatar, Button, Card, ErrorState, FilterBar, Input, PageHeader, Spinner, cx } from '../components/ui';
 import { VisitStatusBadge } from '../components/status';
+import { decisionRouteShort } from '../components/visitors/visitText';
+import { keepCodes } from '../components/visitors/keepCodes';
 
 const SECTIONS: { key: string; title: string; hint: string; tone: Tone }[] = [
   { key: 'overdue', title: 'Overdue', hint: 'Inside beyond expected departure', tone: 'danger' },
-  { key: 'awaitingHostAcknowledgement', title: 'Waiting for the unit', hint: 'Host notified in-app; no answer yet', tone: 'warning' },
-  { key: 'awaitingAuthorization', title: 'Awaiting approval', hint: 'Needs a decision by the unit or the site office', tone: 'warning' },
-  { key: 'arrived', title: 'Arrived', hint: 'Reported at the gate; host not yet notified', tone: 'warning' },
-  { key: 'approvedNotInside', title: 'Approved, not yet inside', hint: 'Pass issued; entry not recorded', tone: 'info' },
-  { key: 'expected', title: 'Expected', hint: 'Pre-registered for this date', tone: 'neutral' },
+  { key: 'awaitingHostAcknowledgement', title: 'Waiting for the unit', hint: 'At the gate; the unit has not answered yet', tone: 'warning' },
+  { key: 'awaitingAuthorization', title: 'Awaiting approval', hint: 'The unit, the approver or intercom at the gate decides', tone: 'warning' },
+  { key: 'arrived', title: 'Arrived', hint: 'At the gate; the unit not yet notified', tone: 'warning' },
+  { key: 'approvedNotInside', title: 'Approved, not yet inside', hint: 'Pass issued; entry not yet recorded', tone: 'info' },
+  { key: 'expected', title: 'Expected', hint: 'Invited for this date', tone: 'neutral' },
   { key: 'inside', title: 'Inside', hint: 'Entry recorded', tone: 'success' },
-  { key: 'completed', title: 'Completed', hint: 'Exit recorded on this date', tone: 'neutral' },
+  { key: 'completed', title: 'Left', hint: 'Exit recorded on this date', tone: 'neutral' },
 ];
 
 const ACCENT: Record<Tone, string> = { danger: 'bg-bad', warning: 'bg-gold-500', info: 'bg-info', neutral: 'bg-ink-3', success: 'bg-ok' };
 
-function VisitRow({ r, section }: { r: Row; section: string }) {
+function VisitRow({ r, section, showSite }: { r: Row; section: string; showSite: boolean }) {
   const when =
     section === 'inside' || section === 'overdue'
       ? `Entered ${fmtTime(r.enteredAt)} · due out ${fmtTime(r.expectedDeparture)}`
@@ -42,8 +44,13 @@ function VisitRow({ r, section }: { r: Row; section: string }) {
             <span className="truncate text-sm font-medium text-ink">{r.visitorName}</span>
             <VisitStatusBadge status={r.status} />
           </div>
-          <div className="truncate text-xs text-ink-3">
-            {when} · {r.hostUnitCode ? `${r.hostUnitCode} · ` : ''}Host {r.hostName} · {r.locationName}
+          <div className="line-clamp-2 text-xs break-words text-ink-3 sm:line-clamp-1">
+            {keepCodes(
+              [when, r.hostUnitCode ? unitLabel(r.hostUnitCode, r.hostUnitOccupant) : `Host ${r.hostName}`, decisionRouteShort(r.decisionRoute, r), showSite ? r.locationName : null]
+                .filter(Boolean)
+                .join(' · '),
+              r.hostUnitCode,
+            )}
           </div>
         </div>
         <span className="hidden font-mono text-[11px] text-ink-3 sm:block">{r.reference}</span>
@@ -53,8 +60,9 @@ function VisitRow({ r, section }: { r: Row; section: string }) {
 }
 
 export default function WaitingListPage() {
-  const { locationId } = useLocationScope();
+  const { locationId, allowAll } = useLocationScope();
   const today = todayLocal();
+  const showSite = allowAll && !locationId;
   const { values, set } = useListParams({ date: today, locationId: '' });
   const q = useQuery({
     queryKey: ['visits', 'waiting', values.date, values.locationId || locationId],
@@ -66,7 +74,7 @@ export default function WaitingListPage() {
     <>
       <PageHeader
         title="Visitor waiting list"
-        subtitle="Live view of visitors who need action, are expected, or are inside. Refreshes every 20 seconds."
+        subtitle="Visitors who need action, are expected today or are inside, by unit. Refreshes every 20 seconds."
         actions={
           <Button icon={<RefreshCw className={cx('size-4', q.isFetching && 'animate-spin')} />} onClick={() => q.refetch()}>
             Refresh
@@ -117,7 +125,7 @@ export default function WaitingListPage() {
                   ) : (
                     <ul className="max-h-[360px] divide-y divide-line/70 overflow-y-auto">
                       {rows.map((r) => (
-                        <VisitRow key={r.id} r={r} section={s.key} />
+                        <VisitRow key={r.id} r={r} section={s.key} showSite={showSite} />
                       ))}
                     </ul>
                   )}

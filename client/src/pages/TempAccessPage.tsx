@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
 import { fmtDateTime } from '../lib/format';
+import { paths } from '../lib/paths';
 import type { Row } from '../lib/types';
 import { Avatar, ButtonLink, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, Pill, SearchInput, Select } from '../components/ui';
 import { HOLDER_LABEL, TempStatusBadge } from '../components/visitors/TempStatusBadge';
@@ -27,10 +28,10 @@ export default function TempAccessPage() {
       <PageHeader
         title="Temporary passes"
         subtitle="Short-term passes for movers, interior works, long-stay guests and residents or staff without their card. A pass expires automatically at the end of its validity."
-        actions={canManage && <ButtonLink to="/temporary-passes/new" variant="primary" icon={<Plus className="size-4" />}>Issue temporary pass</ButtonLink>}
+        actions={canManage && <ButtonLink to={paths.tempPassNew} variant="primary" icon={<Plus className="size-4" />}>Issue temporary pass</ButtonLink>}
       />
       <FilterBar>
-        <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search holder, reference, organization, reason" />
+        <SearchInput className="max-sm:basis-full sm:min-w-[17rem]" value={values.q} onChange={(v) => set({ q: v })} placeholder="Search holder, unit or company" />
         <Select
           aria-label="Status"
           className="w-auto"
@@ -66,7 +67,7 @@ export default function TempAccessPage() {
               loading={q.isFetching && !q.data}
               rows={q.data?.items ?? []}
               rowKey={(r) => r.id}
-              rowHref={(r) => `/temporary-passes/${r.id}`}
+              rowHref={(r) => paths.tempPass(r.id)}
               sort={{ key: values.sort, dir: values.dir as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
               empty={
@@ -74,7 +75,7 @@ export default function TempAccessPage() {
                   icon={<KeyRound className="size-5" />}
                   title="No temporary passes match"
                   description={canManage ? 'Clear the filters, or issue a temporary pass for a specific person and time window.' : 'Clear the search or filters.'}
-                  action={canManage ? <ButtonLink to="/temporary-passes/new">Issue temporary pass</ButtonLink> : undefined}
+                  action={canManage ? <ButtonLink to={paths.tempPassNew}>Issue temporary pass</ButtonLink> : undefined}
                 />
               }
               columns={[
@@ -86,8 +87,9 @@ export default function TempAccessPage() {
                     <div className="flex items-center gap-3">
                       <Avatar name={r.holderName} size={34} tone="gold" />
                       <div className="min-w-0">
-                        <div className="font-medium">{r.holderName}</div>
-                        <div className="truncate text-xs text-ink-3">{r.holderOrganization ?? '—'}</div>
+                        <div className="font-medium break-words">{r.holderName}</div>
+                        <div className="line-clamp-2 text-xs break-words text-ink-3">{r.holderOrganization ?? HOLDER_LABEL[r.holderType]}</div>
+                        <div className="text-xs text-ink-3 sm:hidden">until {fmtDateTime(r.validUntil)}</div>
                       </div>
                     </div>
                   ),
@@ -99,6 +101,7 @@ export default function TempAccessPage() {
                   key: 'valid',
                   header: 'Valid',
                   sortKey: 'validUntil',
+                  hideBelow: 'sm',
                   render: (r) => (
                     <div className="text-xs whitespace-nowrap">
                       <div>{fmtDateTime(r.validFrom)}</div>
