@@ -4,59 +4,78 @@ import { api, type Page } from '../lib/api';
 import { serverCopy } from '../lib/edition';
 import { useLocationScope } from '../lib/location';
 import { useListParams } from '../lib/useListParams';
-import { fmtDateTime } from '../lib/format';
+import { credentialTypeLabel, fmtDateTime } from '../lib/format';
 import type { Row } from '../lib/types';
-import { CREDENTIAL_STATUSES, CREDENTIAL_STATUS_INFO, CREDENTIAL_TYPES, CREDENTIAL_TYPE_LABEL, type CredentialType } from '../../../shared/constants';
+import { CREDENTIAL_STATUSES, CREDENTIAL_TYPES } from '../../../shared/constants';
 import { Card, DataTable, EmptyState, ErrorState, FilterBar, Notice, PageHeader, Pagination, SearchInput, Select } from '../components/ui';
 import { CredentialStatusBadge, SimulatedTag } from '../components/status';
 import { InlineLink, holderLink } from '../components/ops/common';
+import { FILTER_SELECT, cardHolderTypeLabel, cardStatusLabel } from '../components/people/peopleText';
 
 const DEFAULTS = { q: '', status: '', type: '', holderType: '', temporary: '', sort: '', dir: 'desc', locationId: '' };
 
+/** Register of access cards and tags issued to people and to staff & vendors. */
 export default function CredentialsPage() {
   const { locationId } = useLocationScope();
   const { values, set, page, setPage } = useListParams(DEFAULTS);
   const pageSize = 25;
+  // Only "temporary cards" is offered as a filter: the server reads any non-empty value of `temporary` as true.
+  const temporary = values.temporary === 'true' ? 'true' : '';
+  const query = { ...values, temporary, page, pageSize, locationId: values.locationId || locationId };
   const q = useQuery({
-    queryKey: ['credentials', 'list', values, page, locationId],
-    queryFn: () => api.get<Page<Row>>('/credentials', { ...values, page, pageSize, locationId: values.locationId || locationId }),
+    queryKey: ['credentials', 'list', query],
+    queryFn: () => api.get<Page<Row>>('/credentials', query),
   });
 
   return (
     <>
       <PageHeader
+        eyebrow="Residents & units"
         title="Access cards"
-        subtitle="Register of RFID/NFC access cards and tags. Issue a new card from a person's or staff member's record."
-        actions={<SimulatedTag>Mock reader — no hardware</SimulatedTag>}
+        subtitle="Every RFID/NFC access card and tag issued to residents, employees, site staff and staff & vendors. Issue a new card from the person’s or staff member’s record."
+        actions={<SimulatedTag>Mock reader · no hardware</SimulatedTag>}
       />
-      <Notice tone="info" className="mb-4" title="Integration boundary">
-        An access card or tag carries only an opaque number. {serverCopy('Personal details stay in the protected database.', 'Personal details stay in the SecureGate database, not on the card.')} Compatible, separately approved readers can later submit the
-        same number to the existing verification service; hardware compatibility is not claimed until tested.
+      <Notice tone="info" className="mb-4" title="What a card carries">
+        Only an opaque number. {serverCopy('Personal details stay in the protected database.', 'Personal details stay in the SecureGate database, not on the card.')} Readers added
+        later would send the same number to the existing verification service; no hardware is connected or claimed to be compatible.
       </Notice>
       <FilterBar>
-        <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search number, holder or reference" />
-        <Select aria-label="Status" className="w-auto" value={values.status} onChange={(e) => set({ status: e.target.value })} placeholder="All statuses" options={CREDENTIAL_STATUSES.map((s) => ({ value: s, label: CREDENTIAL_STATUS_INFO[s].label }))} />
-        <Select aria-label="Type" className="w-auto" value={values.type} onChange={(e) => set({ type: e.target.value })} placeholder="All types" options={CREDENTIAL_TYPES.map((t) => ({ value: t, label: CREDENTIAL_TYPE_LABEL[t] }))} />
+        <SearchInput value={values.q} onChange={(v) => set({ q: v })} placeholder="Search card number, holder or member ID" />
         <Select
-          aria-label="Holder type"
-          className="w-auto"
+          aria-label="Card status"
+          className={FILTER_SELECT}
+          value={values.status}
+          onChange={(e) => set({ status: e.target.value })}
+          placeholder="All statuses"
+          options={CREDENTIAL_STATUSES.map((s) => ({ value: s, label: cardStatusLabel(s) }))}
+        />
+        <Select
+          aria-label="Card or tag type"
+          className={FILTER_SELECT}
+          value={values.type}
+          onChange={(e) => set({ type: e.target.value })}
+          placeholder="All card and tag types"
+          options={CREDENTIAL_TYPES.map((t) => ({ value: t, label: credentialTypeLabel(t) }))}
+        />
+        <Select
+          aria-label="Holder"
+          className={FILTER_SELECT}
           value={values.holderType}
           onChange={(e) => set({ holderType: e.target.value })}
           options={[
             { value: '', label: 'All holders' },
-            { value: 'PERSONNEL', label: 'Residents, employees & staff' },
+            { value: 'PERSONNEL', label: 'Residents, employees & site staff' },
             { value: 'CONTRACTOR', label: 'Staff & vendors' },
           ]}
         />
         <Select
-          aria-label="Permanence"
-          className="w-auto"
-          value={values.temporary}
+          aria-label="Permanent or temporary"
+          className={FILTER_SELECT}
+          value={temporary}
           onChange={(e) => set({ temporary: e.target.value })}
           options={[
             { value: '', label: 'Permanent & temporary' },
-            { value: 'false', label: 'Permanent only' },
-            { value: 'true', label: 'Temporary only' },
+            { value: 'true', label: 'Temporary cards only' },
           ]}
         />
       </FilterBar>
@@ -72,9 +91,32 @@ export default function CredentialsPage() {
               rowHref={(r) => `/credentials/${r.id}`}
               sort={{ key: values.sort, dir: values.dir as 'asc' | 'desc' }}
               onSort={(sort, dir) => set({ sort, dir })}
-              empty={<EmptyState icon={<CreditCard className="size-5" />} title="No access cards match" description="Clear the filters, or issue a card from a person's or staff member's record." />}
+              empty={
+                <EmptyState
+                  icon={<CreditCard className="size-5" />}
+                  title="No access cards match"
+                  description="Clear the filters, or issue a card from a person’s or staff member’s record."
+                />
+              }
               columns={[
-                { key: 'number', header: 'Card number', sortKey: 'number', render: (r) => <span className="font-mono text-[13px] font-semibold whitespace-nowrap">{r.credentialNumber}</span> },
+                {
+                  key: 'number',
+                  header: 'Card number',
+                  sortKey: 'number',
+                  render: (r) => (
+                    <div>
+                      <span className="font-mono text-[13px] font-semibold whitespace-nowrap">{r.credentialNumber}</span>
+                      {/* Narrow screens: the type (and on phones the status) sit under the number, as their columns are hidden. */}
+                      <div className="text-xs text-ink-3 lg:hidden">
+                        {credentialTypeLabel(r.credentialType)}
+                        {r.isTemporary && r.credentialType !== 'TEMPORARY_CARD' ? ' · temporary' : ''}
+                      </div>
+                      <div className="mt-1 sm:hidden">
+                        <CredentialStatusBadge status={r.status} />
+                      </div>
+                    </div>
+                  ),
+                },
                 {
                   key: 'holder',
                   header: 'Holder',
@@ -89,20 +131,25 @@ export default function CredentialsPage() {
                     );
                   },
                 },
-                { key: 'holderType', header: 'Holder type', hideBelow: 'md', render: (r) => (r.holderType === 'PERSONNEL' ? 'Resident / employee / staff' : 'Staff & vendors') },
+                { key: 'holderType', header: 'Holder type', hideBelow: 'md', render: (r) => cardHolderTypeLabel(r.holderType) },
                 {
                   key: 'type',
                   header: 'Type',
                   hideBelow: 'lg',
                   render: (r) => (
                     <span>
-                      {CREDENTIAL_TYPE_LABEL[r.credentialType as CredentialType] ?? r.credentialType}
+                      {credentialTypeLabel(r.credentialType)}
                       {r.isTemporary && r.credentialType !== 'TEMPORARY_CARD' ? <span className="ml-1 text-xs font-medium text-gold-600">· temporary</span> : null}
                     </span>
                   ),
                 },
-                { key: 'status', header: 'Status', sortKey: 'status', render: (r) => <CredentialStatusBadge status={r.status} /> },
-                { key: 'validUntil', header: 'Valid until', hideBelow: 'lg', render: (r) => (r.validUntil ? <span className="whitespace-nowrap">{fmtDateTime(r.validUntil)}</span> : <span className="text-ink-3">No expiry</span>) },
+                { key: 'status', header: 'Status', sortKey: 'status', hideBelow: 'sm', render: (r) => <CredentialStatusBadge status={r.status} /> },
+                {
+                  key: 'validUntil',
+                  header: 'Valid until',
+                  hideBelow: 'lg',
+                  render: (r) => (r.validUntil ? <span className="whitespace-nowrap">{fmtDateTime(r.validUntil)}</span> : <span className="text-ink-3">No expiry</span>),
+                },
                 { key: 'issuedAt', header: 'Issued', sortKey: 'issuedAt', hideBelow: 'md', render: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.issuedAt)}</span> },
               ]}
             />

@@ -1,44 +1,81 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../lib/api';
 import { useGoBack } from '../lib/browserRouting';
 import { useAuth } from '../lib/auth';
 import { useLocationScope } from '../lib/location';
-import { titleCase } from '../lib/format';
-import type { Row } from '../lib/types';
-import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES, VEHICLE_OWNER_TYPE_LABEL } from '../../../shared/constants';
+import { ownerTypeLabel, personTypeLabel, staffCategoryLabel } from '../lib/format';
+import { paths } from '../lib/paths';
+import type { Row, UnitLookup } from '../lib/types';
+import { VEHICLE_AUTH_INFO, VEHICLE_AUTH_STATUSES, VEHICLE_OWNER_TYPES, type VehicleOwnerType } from '../../../shared/constants';
 import { useAction } from '../components/toast';
 import { Button, Card, Checkbox, ErrorState, Field, Input, Notice, PageHeader, Select, Spinner, Textarea } from '../components/ui';
 import { LookupPicker } from '../components/ops/LookupPicker';
 import { fieldErrors } from '../components/ops/common';
+import { UnitPicker } from '../components/UnitPicker';
+import { useUnitDetail } from '../components/people/unitSummary';
+
+type PickedUnit = Pick<UnitLookup, 'id' | 'code'> & Partial<UnitLookup>;
+
+/** Owner types whose vehicles belong to a unit (a resident's or employee's car, or one kept at a unit by someone else). */
+const UNIT_OWNER_TYPES: VehicleOwnerType[] = ['PERSONNEL', 'OTHER'];
+/** Owner types that can hold a parking slot (not visitors or deliveries, which are recorded at the gate). */
+const SLOT_OWNER_TYPES: VehicleOwnerType[] = ['PERSONNEL', 'CONTRACTOR', 'ESTABLISHMENT', 'OTHER'];
+
+const OWNER_HINT: Record<VehicleOwnerType, string> = {
+  PERSONNEL: 'A resident’s, employee’s or site staff member’s vehicle',
+  VISITOR: 'Usually added at the gate when a visitor arrives by vehicle',
+  CONTRACTOR: 'A daily help’s, vendor’s or contractor’s vehicle',
+  DELIVERY: 'Usually added at the gate with a delivery',
+  ESTABLISHMENT: 'A vehicle of the site or the management company',
+  OTHER: 'Any other owner; give the name below',
+};
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="border-t border-line pt-5 first:border-t-0 first:pt-0">
+      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+      <div className="mt-4 grid gap-5 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
 
 export default function VehicleFormPage() {
   const params = useParams();
+  const [search] = useSearchParams();
   const editId = params.id ? Number(params.id) : null;
   const navigate = useNavigate();
-  const goBack = useGoBack(editId ? `/vehicles/${editId}` : '/vehicles');
+  const goBack = useGoBack(editId ? paths.vehicle(editId) : paths.vehicles);
   const { me } = useAuth();
   const { locations, locationId } = useLocationScope();
+  const sites = useMemo(() => locations.filter((l) => l.kind !== 'HQ'), [locations]);
   const categories = me?.options.vehicleCategories ?? [];
   const existing = useQuery({ queryKey: ['vehicles', 'detail', editId], queryFn: () => api.get<Row>(`/vehicles/${editId}`), enabled: !!editId });
+  const presetUnitId = !editId ? Number(search.get('unitId')) || null : null;
   const [form, setForm] = useState({
     registration: '',
     category: categories[0]?.code ?? 'CAR',
     makeModel: '',
     colour: '',
-    ownerType: 'PERSONNEL',
+    ownerType: 'PERSONNEL' as VehicleOwnerType,
     ownerName: '',
-    locationId: String(locationId ?? locations[0]?.id ?? ''),
+    // Vehicles are registered at a site, never at the management office.
+    locationId: String(sites.find((l) => l.id === locationId)?.id ?? sites[0]?.id ?? ''),
     authorizationStatus: 'PENDING',
     authorizedUntil: '',
     authorizedLocationIds: [] as number[],
+    parkingSlot: '',
     notes: '',
     reason: '',
   });
-  const [personnel, setPersonnel] = useState<Row | null>(null);
+  const [person, setPerson] = useState<Row | null>(null);
   const [contractor, setContractor] = useState<Row | null>(null);
+  const [unit, setUnit] = useState<PickedUnit | null>(() => (presetUnitId ? { id: presetUnitId, code: search.get('unitCode') || `Unit ${presetUnitId}` } : null));
+  // When the unit is filled in from the owner's record (or a link), its site becomes the vehicle's site.
+  const [followUnitSite, setFollowUnitSite] = useState(!!presetUnitId);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const unitDetail = useUnitDetail(unit?.id ?? null);
 
   useEffect(() => {
     const v = existing.data;
@@ -53,55 +90,101 @@ export default function VehicleFormPage() {
       locationId: String(v.locationId),
       authorizationStatus: v.authorizationStatus,
       authorizedUntil: v.authorizedUntil ?? '',
-      authorizedLocationIds: (v.authorizedLocations as Row[]).map((l) => l.id),
+      authorizedLocationIds: (v.authorizedLocations as Row[]).map((l) => l.id).filter((x) => x !== v.locationId),
+      parkingSlot: v.parkingSlot ?? '',
       notes: v.notes ?? '',
       reason: '',
     });
-    if (v.personnelId) setPersonnel({ id: v.personnelId, name: v.ownerDisplay });
+    if (v.personnelId) setPerson({ id: v.personnelId, name: v.ownerDisplay });
     if (v.contractorId) setContractor({ id: v.contractorId, name: v.ownerDisplay });
+    setUnit(v.unitId && v.unitCode ? { id: v.unitId, code: v.unitCode } : null);
   }, [existing.data]);
+
+  // Fill in the occupant and site of a unit known only by id and code.
+  useEffect(() => {
+    const u = unitDetail.data;
+    if (!u) return;
+    setUnit((cur) =>
+      cur && cur.id === u.id && (cur.occupantName === undefined || cur.locationId === undefined)
+        ? { ...cur, code: u.code, occupantName: u.occupantName, unitType: u.unitType, block: u.block, locationId: u.locationId }
+        : cur,
+    );
+    if (followUnitSite && sites.some((s) => s.id === u.locationId)) {
+      setForm((f) =>
+        f.locationId === String(u.locationId) ? f : { ...f, locationId: String(u.locationId), authorizedLocationIds: f.authorizedLocationIds.filter((x) => x !== u.locationId) },
+      );
+      setFollowUnitSite(false);
+    }
+  }, [unitDetail.data, followUnitSite, sites]);
 
   const save = useAction((body: Record<string, unknown>) => (editId ? api.patch<Row>(`/vehicles/${editId}`, body) : api.post<Row>('/vehicles', body)), {
     success: editId ? 'Vehicle updated' : 'Vehicle registered',
-    invalidate: [['vehicles']],
-    onSuccess: (r) => navigate(`/vehicles/${r.id}`),
+    invalidate: [['vehicles'], ['units']],
+    onSuccess: (r) => navigate(paths.vehicle(r.id)),
     onError: (e) => {
-      if (e instanceof ApiError && e.code === 'DUPLICATE_VEHICLE') setErrors({ registration: e.message });
-      else setErrors(fieldErrors(e));
+      const fields = fieldErrors(e);
+      if (Object.keys(fields).length) setErrors(fields);
+      else if (e instanceof ApiError && e.code === 'DUPLICATE_VEHICLE') setErrors({ registration: e.message });
+      else if (e instanceof ApiError && /\bunit\b/i.test(e.message)) setErrors({ unitId: e.message });
+      else if (e instanceof ApiError && /owns the vehicle/i.test(e.message)) setErrors({ owner: e.message });
     },
   });
 
   if (editId && existing.isLoading) return <Spinner />;
-  if (editId && existing.isError) return <ErrorState error={existing.error} />;
+  if (editId && existing.isError) return <ErrorState error={existing.error} onRetry={() => existing.refetch()} />;
 
-  const upd = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const ownerType = form.ownerType;
+  const showUnit = UNIT_OWNER_TYPES.includes(ownerType) && (!!me?.permissions.includes('units.view') || !!unit);
+  const showSlot = SLOT_OWNER_TYPES.includes(ownerType);
+  const site = sites.find((l) => String(l.id) === form.locationId) ?? locations.find((l) => String(l.id) === form.locationId);
+  const otherSites = sites.filter((l) => String(l.id) !== form.locationId);
+  const unitSlots = (unit && unitDetail.data?.id === unit.id ? (unitDetail.data.parkingSlots ?? '') : '')
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   const authChanged = !!editId && existing.data && existing.data.authorizationStatus !== form.authorizationStatus;
+
+  const upd = (k: keyof typeof form) => (e: { target: { value: string } }) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+    if (errors[k]) setErrors((x) => ({ ...x, [k]: '' }));
+  };
+  const pickPerson = (r: Row | null) => {
+    setPerson(r);
+    setErrors((x) => ({ ...x, owner: '' }));
+    // A resident's or employee's vehicle belongs to their unit.
+    if (r?.unitId && r.unitCode && (!unit || unit.id !== r.unitId)) {
+      setUnit({ id: r.unitId, code: r.unitCode });
+      setFollowUnitSite(true);
+    }
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
-    if (!editId && form.registration.replace(/[^A-Za-z0-9]/g, '').length < 4) errs.registration = 'Enter a complete registration number';
-    if (form.ownerType === 'PERSONNEL' && !personnel) errs.owner = 'Select the associated personnel record';
-    if (form.ownerType === 'CONTRACTOR' && !contractor) errs.owner = 'Select the associated contractor';
-    if (!form.locationId) errs.locationId = 'Required';
+    if (!editId && form.registration.replace(/[^A-Za-z0-9]/g, '').length < 4) errs.registration = 'Enter the full registration number';
+    if (ownerType === 'PERSONNEL' && !person) errs.owner = 'Choose the resident, employee or site staff member';
+    if (ownerType === 'CONTRACTOR' && !contractor) errs.owner = 'Choose the staff or vendor record';
+    if (!form.locationId) errs.locationId = 'Choose the site';
     if (authChanged && form.reason.trim().length < 3) errs.reason = 'Give a reason for the authorization change';
     setErrors(errs);
     if (Object.keys(errs).length) return;
     const body: Record<string, unknown> = {
       category: form.category,
-      makeModel: form.makeModel || null,
-      colour: form.colour || null,
-      ownerType: form.ownerType,
-      personnelId: form.ownerType === 'PERSONNEL' ? personnel?.id : null,
-      contractorId: form.ownerType === 'CONTRACTOR' ? contractor?.id : null,
-      ownerName: form.ownerName || null,
+      makeModel: form.makeModel.trim() || null,
+      colour: form.colour.trim() || null,
+      ownerType,
+      personnelId: ownerType === 'PERSONNEL' ? person?.id : null,
+      contractorId: ownerType === 'CONTRACTOR' ? contractor?.id : null,
+      ownerName: ['PERSONNEL', 'CONTRACTOR'].includes(ownerType) ? null : form.ownerName.trim() || null,
       locationId: Number(form.locationId),
+      unitId: UNIT_OWNER_TYPES.includes(ownerType) ? (unit?.id ?? null) : null,
+      parkingSlot: showSlot ? form.parkingSlot.trim() || null : null,
       authorizationStatus: form.authorizationStatus,
       authorizedUntil: form.authorizedUntil || null,
       authorizedLocationIds: form.authorizedLocationIds.filter((id) => id !== Number(form.locationId)),
-      notes: form.notes || null,
+      notes: form.notes.trim() || null,
     };
-    if (editId) body.reason = form.reason || null;
+    if (editId) body.reason = form.reason.trim() || null;
     else body.registration = form.registration.trim();
     save.mutate(body);
   };
@@ -109,96 +192,187 @@ export default function VehicleFormPage() {
   return (
     <>
       <PageHeader
-        back={{ to: editId ? `/vehicles/${editId}` : '/vehicles', label: editId ? 'Back to vehicle' : 'Vehicle register' }}
-        title={editId ? 'Edit vehicle' : 'Register vehicle'}
-        subtitle="Use fictional registration numbers in this demonstration environment."
+        back={{ to: editId ? paths.vehicle(editId) : paths.vehicles, label: editId ? 'Back to vehicle' : 'Vehicles' }}
+        eyebrow="Vehicles & deliveries"
+        title={editId ? `Edit ${existing.data?.registration ?? 'vehicle'}` : 'Register vehicle'}
+        subtitle="Residents’ and employees’ vehicles belong to their unit and can have a parking slot. Use fictional registration numbers in this demonstration."
       />
       <form onSubmit={submit} noValidate>
         <Card className="max-w-3xl">
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Input
-              label="Registration number"
-              required
-              value={form.registration}
-              onChange={(e) => setForm((f) => ({ ...f, registration: e.target.value.toUpperCase() }))}
-              disabled={!!editId}
-              error={errors.registration}
-              hint={editId ? 'Registration cannot be changed' : 'e.g. DM 21 AX 4821'}
-              className="font-mono tracking-wide"
-            />
-            <Select label="Category" required value={form.category} onChange={upd('category')} options={categories.map((c) => ({ value: c.code, label: c.label }))} />
-            <Input label="Make / model" value={form.makeModel} onChange={upd('makeModel')} />
-            <Input label="Colour" value={form.colour} onChange={upd('colour')} />
-            <Select
-              label="Owner / association"
-              required
-              value={form.ownerType}
-              onChange={(e) => {
-                setForm((f) => ({ ...f, ownerType: e.target.value }));
-                setErrors((x) => ({ ...x, owner: '' }));
-              }}
-              options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: VEHICLE_OWNER_TYPE_LABEL[o] }))}
-            />
-            {form.ownerType === 'PERSONNEL' ? (
-              <LookupPicker
-                label="Resident or employee"
+          <div className="grid gap-6">
+            <Section title="Vehicle">
+              <Input
+                label="Registration number"
                 required
-                endpoint="/lookups/personnel"
-                value={personnel}
-                onChange={setPersonnel}
-                error={errors.owner}
-                render={(r) => ({ title: r.name, subtitle: [r.memberCode, r.unitCode ?? r.department].filter(Boolean).join(' · ') })}
+                autoComplete="off"
+                value={form.registration}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, registration: e.target.value.toUpperCase() }));
+                  if (errors.registration) setErrors((x) => ({ ...x, registration: '' }));
+                }}
+                disabled={!!editId}
+                error={errors.registration}
+                hint={editId ? 'The registration number cannot be changed' : 'e.g. DM 21 AX 4821'}
+                className="font-mono tracking-wide"
               />
-            ) : form.ownerType === 'CONTRACTOR' ? (
-              <LookupPicker
-                label="Staff member or vendor"
+              <Select label="Category" required value={form.category} onChange={upd('category')} options={categories.map((c) => ({ value: c.code, label: c.label }))} />
+              <Input label="Make / model" value={form.makeModel} onChange={upd('makeModel')} placeholder="e.g. Hatchback" />
+              <Input label="Colour" value={form.colour} onChange={upd('colour')} />
+            </Section>
+
+            <Section title="Owner and unit">
+              <Select
+                label="Owner type"
                 required
-                endpoint="/lookups/contractors"
-                value={contractor}
-                onChange={setContractor}
-                error={errors.owner}
-                render={(r) => ({ title: r.name, subtitle: [r.reference, r.company].filter(Boolean).join(' · ') })}
+                value={ownerType}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, ownerType: e.target.value as VehicleOwnerType }));
+                  setErrors((x) => ({ ...x, owner: '' }));
+                }}
+                hint={OWNER_HINT[ownerType]}
+                options={VEHICLE_OWNER_TYPES.map((o) => ({ value: o, label: ownerTypeLabel(o) }))}
               />
-            ) : (
-              <Input label="Owner name / organization" value={form.ownerName} onChange={upd('ownerName')} />
-            )}
-            <Select label="Registered location" required value={form.locationId} onChange={upd('locationId')} error={errors.locationId} options={locations.map((l) => ({ value: l.id, label: l.name }))} />
-            <Select label="Authorization status" required value={form.authorizationStatus} onChange={upd('authorizationStatus')} options={VEHICLE_AUTH_STATUSES.map((s) => ({ value: s, label: VEHICLE_AUTH_INFO[s].label }))} />
-            <Input label="Authorized until" type="date" value={form.authorizedUntil} onChange={upd('authorizedUntil')} hint="Leave blank for no end date" />
-            <Field label="Also authorized at" hint="The registered location is always included.">
-              <div className="grid gap-2 rounded-lg border border-line p-3">
-                {locations
-                  .filter((l) => String(l.id) !== form.locationId)
-                  .map((l) => (
-                    <Checkbox
-                      key={l.id}
-                      label={l.name}
-                      checked={form.authorizedLocationIds.includes(l.id)}
-                      onChange={(v) => setForm((f) => ({ ...f, authorizedLocationIds: v ? [...f.authorizedLocationIds, l.id] : f.authorizedLocationIds.filter((x) => x !== l.id) }))}
-                    />
-                  ))}
-                {locations.length <= 1 && <span className="text-xs text-ink-3">No other locations in your scope.</span>}
-              </div>
-            </Field>
-            <Textarea label="Notes" containerClassName="sm:col-span-2" value={form.notes} onChange={upd('notes')} />
-            {authChanged && (
-              <Textarea
-                label="Reason for authorization change"
+              {ownerType === 'PERSONNEL' ? (
+                <LookupPicker
+                  label="Resident, employee or site staff"
+                  required
+                  endpoint="/lookups/personnel"
+                  value={person}
+                  onChange={pickPerson}
+                  error={errors.owner}
+                  placeholder="Name, member ID or unit"
+                  render={(r) => ({
+                    title: r.name,
+                    subtitle: [r.memberCode, r.unitCode ?? r.department, r.personType ? personTypeLabel(r.personType) : null].filter(Boolean).join(' · '),
+                  })}
+                />
+              ) : ownerType === 'CONTRACTOR' ? (
+                <LookupPicker
+                  label="Staff member or vendor"
+                  required
+                  endpoint="/lookups/contractors"
+                  value={contractor}
+                  onChange={(r) => {
+                    setContractor(r);
+                    setErrors((x) => ({ ...x, owner: '' }));
+                  }}
+                  error={errors.owner}
+                  placeholder="Name or staff reference"
+                  render={(r) => ({ title: r.name, subtitle: [r.reference, r.company, r.category ? staffCategoryLabel(r.category) : null].filter(Boolean).join(' · ') })}
+                />
+              ) : (
+                <Input
+                  label={ownerType === 'ESTABLISHMENT' ? 'Owner (site or company)' : 'Owner name'}
+                  value={form.ownerName}
+                  onChange={upd('ownerName')}
+                  placeholder={ownerType === 'ESTABLISHMENT' ? 'e.g. Site office' : undefined}
+                />
+              )}
+              {sites.length === 1 && String(sites[0].id) === form.locationId ? (
+                <Field label="Site">
+                  <div className="flex min-h-10 items-center rounded-lg border border-line bg-canvas px-3 text-sm text-ink">{sites[0].name}</div>
+                </Field>
+              ) : (
+                <Select
+                  label="Site"
+                  required
+                  value={form.locationId}
+                  onChange={(e) => {
+                    upd('locationId')(e);
+                    setFollowUnitSite(false);
+                    if (unit && String(unit.locationId ?? '') !== e.target.value) setUnit(null);
+                  }}
+                  error={errors.locationId}
+                  placeholder={form.locationId ? undefined : 'Choose a site'}
+                  hint="Where the vehicle is registered"
+                  options={sites.map((l) => ({ value: l.id, label: l.name }))}
+                />
+              )}
+              {showUnit && (
+                <UnitPicker
+                  label="Unit"
+                  locationId={Number(form.locationId) || null}
+                  value={unit}
+                  onChange={(u) => {
+                    setUnit(u);
+                    setFollowUnitSite(false);
+                    if (errors.unitId) setErrors((x) => ({ ...x, unitId: '' }));
+                  }}
+                  error={errors.unitId}
+                  hint={
+                    ownerType === 'PERSONNEL'
+                      ? 'Filled in from the owner’s record; change it if the vehicle is kept at another unit'
+                      : `A unit at ${site?.name ?? 'the site'}, if the vehicle belongs to one`
+                  }
+                />
+              )}
+              {showSlot && (
+                <Input
+                  label="Parking slot"
+                  value={form.parkingSlot}
+                  onChange={upd('parkingSlot')}
+                  list={unitSlots.length ? 'vehicle-unit-slots' : undefined}
+                  className="font-mono"
+                  placeholder="e.g. B1-059"
+                  hint={unitSlots.length ? `Slots of ${unit?.code}: ${unitSlots.join(', ')}` : 'Leave blank if none is assigned'}
+                />
+              )}
+              <datalist id="vehicle-unit-slots">
+                {unitSlots.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            </Section>
+
+            <Section title="Authorization">
+              <Select
+                label="Authorization status"
                 required
-                containerClassName="sm:col-span-2"
-                value={form.reason}
-                onChange={upd('reason')}
-                error={errors.reason}
-                hint="Recorded in the audit trail"
+                value={form.authorizationStatus}
+                onChange={upd('authorizationStatus')}
+                options={VEHICLE_AUTH_STATUSES.map((s) => ({ value: s, label: VEHICLE_AUTH_INFO[s].label }))}
               />
-            )}
+              <Input label="Authorized until" type="date" value={form.authorizedUntil} onChange={upd('authorizedUntil')} hint="Leave blank for no end date" />
+              {otherSites.length > 0 && (
+                <Field label="Also authorized at" hint="Its own site is always included." className="sm:col-span-2">
+                  <div className="grid gap-2 rounded-lg border border-line p-3 sm:grid-cols-2">
+                    {otherSites.length === 0 ? (
+                      <span className="text-xs text-ink-3 sm:col-span-2">No other sites are within your administration.</span>
+                    ) : (
+                      otherSites.map((l) => (
+                        <Checkbox
+                          key={l.id}
+                          label={l.name}
+                          checked={form.authorizedLocationIds.includes(l.id)}
+                          onChange={(v) =>
+                            setForm((f) => ({ ...f, authorizedLocationIds: v ? [...f.authorizedLocationIds, l.id] : f.authorizedLocationIds.filter((x) => x !== l.id) }))
+                          }
+                        />
+                      ))
+                    )}
+                  </div>
+                </Field>
+              )}
+              <Textarea label="Notes" containerClassName="sm:col-span-2" value={form.notes} onChange={upd('notes')} />
+              {authChanged && (
+                <Textarea
+                  label="Reason for the authorization change"
+                  required
+                  containerClassName="sm:col-span-2"
+                  value={form.reason}
+                  onChange={upd('reason')}
+                  error={errors.reason}
+                  hint="Recorded in the audit trail"
+                />
+              )}
+            </Section>
           </div>
           {form.authorizationStatus === 'BLOCKED' && (
             <Notice tone="warning" className="mt-5">
-              Blocked vehicles are refused at verification and raise no automatic barrier action — guards follow established procedure.
+              The gate refuses a blocked vehicle at verification. Nothing opens or closes automatically; guards follow the site’s procedure.
             </Notice>
           )}
-          <div className="mt-6 flex justify-end gap-2 border-t border-line pt-4">
+          <div className="mt-6 flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
             <Button onClick={goBack}>Cancel</Button>
             <Button type="submit" variant="primary" loading={save.isPending}>
               {editId ? 'Save changes' : 'Register vehicle'}
