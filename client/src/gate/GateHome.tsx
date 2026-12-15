@@ -98,15 +98,15 @@ export function GateHome() {
     { to: '/gate/verify/visitor', title: 'Scan Visitor QR', hint: 'Pass QR or visit reference', icon: QrCode, primary: true },
     { to: '/gate/record/ENTRY', title: 'Record Entry', hint: 'Choose type, verify, record', icon: ArrowDownLeft },
     { to: '/gate/record/EXIT', title: 'Record Exit', hint: 'Choose type, verify, record', icon: ArrowUpRight },
-    { to: '/gate/verify/contractor', title: 'Verify Contractor', hint: 'Contractors, vendors, service', icon: HardHat },
-    { to: '/gate/verify/temporary', title: 'Verify Temporary Access', hint: 'Temporary passes', icon: KeyRound },
+    { to: '/gate/verify/contractor', title: 'Verify Staff & Vendors', hint: 'Daily help, vendors, contractors', icon: HardHat },
+    { to: '/gate/verify/temporary', title: 'Verify Temporary Pass', hint: 'Movers, interiors, forgotten cards', icon: KeyRound },
     { to: '/gate/verify/vehicle', title: 'Register Vehicle', hint: 'Plate check, entry & exit', icon: CarFront },
     { to: '/gate/deliveries', title: 'Register Delivery', hint: 'Arrivals, entry, departure', icon: Package, badge: c?.deliveriesOpen },
     { to: '/gate/walk-in', title: 'Visitor Arrival', hint: 'Walk-in without a pass', icon: UserPlus },
     { to: '/gate/visitors', title: 'Visitor Queue', hint: 'Expected, waiting, inside', icon: Users, badge: c?.visitorsWaiting },
     { to: '/gate/recent', title: 'View Recent Events', hint: 'This gate, latest first', icon: History },
   ];
-  if (can('alerts.view')) tiles.push({ to: '/gate/alerts', title: 'Review Alerts', hint: 'Open alerts at this location', icon: ShieldAlert, badge: c?.openAlerts, badgeTone: 'red' });
+  if (can('alerts.view')) tiles.push({ to: '/gate/alerts', title: 'Review Alerts', hint: 'Open alerts at this site', icon: ShieldAlert, badge: c?.openAlerts, badgeTone: 'red' });
 
   return (
     <div className="space-y-5">
@@ -135,7 +135,7 @@ export function GateHome() {
         ))}
       </div>
 
-      <section aria-label="Location status" className="rounded-2xl border border-white/10 bg-forest-900/70 p-4 sm:p-5">
+      <section aria-label="Site status" className="rounded-2xl border border-white/10 bg-forest-900/70 p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-[13px] font-semibold tracking-[0.12em] text-forest-200/70 uppercase">Recorded inside now · {home.data?.gate.locationName ?? '…'}</h2>
           {home.data && <span className="text-xs text-forest-200/70">Updated {fmtTime(home.data.generatedAt)} · refreshes every 15 s</span>}

@@ -5,6 +5,8 @@ import { api } from '../lib/api';
 import { useAuth, useMe } from '../lib/auth';
 import { useAction } from '../components/toast';
 import { Button, Card, CardHeader, Input, KeyValue, Notice, PageHeader, Pill } from '../components/ui';
+import { PERMISSIONS, type Permission } from '../../../shared/constants';
+import { permissionLabel } from '../lib/format';
 
 export default function AccountPage() {
   const me = useMe();
@@ -47,9 +49,9 @@ export default function AccountPage() {
             <div className="mb-2 text-xs font-medium text-ink-3">Permissions ({me.permissions.length})</div>
             <div className="flex flex-wrap gap-1">
               {me.permissions.map((p) => (
-                <Pill key={p} className="font-mono">
-                  {p}
-                </Pill>
+                <span key={p} title={PERMISSIONS[p as Permission]?.description}>
+                  <Pill>{permissionLabel(p)}</Pill>
+                </span>
               ))}
             </div>
           </div>

@@ -53,7 +53,7 @@ export function VehicleRegisterForm({ gateId, registration, onRegistered, onCanc
           onChange={set('ownerType')}
           options={[
             { value: 'VISITOR', label: 'Visitor' },
-            { value: 'CONTRACTOR', label: 'Contractor / vendor' },
+            { value: 'CONTRACTOR', label: 'Staff & vendors' },
             { value: 'DELIVERY', label: 'Delivery' },
             { value: 'OTHER', label: 'Other' },
           ]}

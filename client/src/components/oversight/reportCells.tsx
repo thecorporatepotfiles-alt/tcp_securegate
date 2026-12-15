@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   VERIFICATION_METHOD_LABEL,
   ALERT_STATUS_INFO,
+  ALERT_TYPE_INFO,
   CREDENTIAL_STATUS_INFO,
   DELIVERY_STATUS_INFO,
   EXCEPTION_CATEGORY_LABEL,
@@ -97,6 +98,16 @@ export function codeInfo(code: string, columnKey?: string, reportKey?: string): 
   return { label: titleCase(code) };
 }
 
+/** A code inside audit metadata, shown by its label: type → alert type, method → approval or verification method. */
+function metadataCode(key: string, code: string): string {
+  if (key === 'type' && code in ALERT_TYPE_INFO) return ALERT_TYPE_INFO[code as keyof typeof ALERT_TYPE_INFO].label;
+  if (key === 'method' || key === 'approvalMethod') {
+    const label = APPROVAL_METHOD_LABEL[code as keyof typeof APPROVAL_METHOD_LABEL] ?? VERIFICATION_METHOD_LABEL[code as keyof typeof VERIFICATION_METHOD_LABEL];
+    if (label) return label;
+  }
+  return codeInfo(code, key).label;
+}
+
 /** Compact, readable rendering of an audit metadata JSON blob. */
 export function MetadataSummary({ raw }: { raw: unknown }) {
   if (raw == null || raw === '') return <span className="text-ink-3">—</span>;
@@ -111,12 +122,13 @@ export function MetadataSummary({ raw }: { raw: unknown }) {
   if (typeof data !== 'object' || data === null) return <span className="text-xs text-ink-2">{String(data)}</span>;
   const entries = Object.entries(data as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined && v !== '');
   if (entries.length === 0) return <span className="text-ink-3">—</span>;
-  const show = (v: unknown): string => {
-    if (Array.isArray(v)) return v.length ? v.map(show).join(', ') : 'none';
+  const show = (v: unknown, key = ''): string => {
+    if (Array.isArray(v)) return v.length ? v.map((x) => show(x, key)).join(', ') : 'none';
+    if (typeof v === 'string' && /^[A-Z][A-Z0-9_]+$/.test(v)) return metadataCode(key, v);
     if (typeof v === 'object' && v) {
       return Object.entries(v as Record<string, unknown>)
         .filter(([, x]) => x !== null && x !== undefined && x !== '')
-        .map(([k, x]) => `${k}: ${show(x)}`)
+        .map(([k, x]) => `${k}: ${show(x, k)}`)
         .join('; ');
     }
     return String(v);
@@ -126,8 +138,8 @@ export function MetadataSummary({ raw }: { raw: unknown }) {
       {entries.slice(0, 6).map(([k, v]) => (
         <div key={k} className="flex min-w-0 gap-1">
           <dt className="text-ink-3">{k}:</dt>
-          <dd className="truncate text-ink-2" title={show(v)}>
-            {show(v)}
+          <dd className="truncate text-ink-2" title={show(v, k)}>
+            {show(v, k)}
           </dd>
         </div>
       ))}

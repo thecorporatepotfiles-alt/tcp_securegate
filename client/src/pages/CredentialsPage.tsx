@@ -74,7 +74,7 @@ export default function CredentialsPage() {
               onSort={(sort, dir) => set({ sort, dir })}
               empty={<EmptyState icon={<CreditCard className="size-5" />} title="No access cards match" description="Clear the filters, or issue a card from a person's or staff member's record." />}
               columns={[
-                { key: 'number', header: 'Credential', sortKey: 'number', render: (r) => <span className="font-mono text-[13px] font-semibold whitespace-nowrap">{r.credentialNumber}</span> },
+                { key: 'number', header: 'Card number', sortKey: 'number', render: (r) => <span className="font-mono text-[13px] font-semibold whitespace-nowrap">{r.credentialNumber}</span> },
                 {
                   key: 'holder',
                   header: 'Holder',

@@ -7,6 +7,7 @@ import { useUnsavedChangesGuard } from '../../lib/browserRouting';
 import type { Permission, RoleCode } from '../../../../shared/constants';
 import { useAction } from '../../components/toast';
 import { Badge, Button, Card, CardHeader, Checkbox, ErrorState, Modal, Notice, PageHeader, Pill, Spinner, Tabs } from '../../components/ui';
+import { permissionLabel } from '../../lib/format';
 
 interface RoleRow {
   code: RoleCode;
@@ -147,7 +148,7 @@ export default function RolesPage() {
                               {isLocked(p.code) && <Lock className="size-3 text-ink-3" aria-label="Locked" />}
                             </span>
                           }
-                          hint={p.code}
+                          hint={permissionLabel(p.code)}
                           checked={draft.has(p.code)}
                           disabled={!canEdit || isLocked(p.code) || (isBlocked(p.code) && !draft.has(p.code))}
                           onChange={(v) =>
@@ -206,8 +207,8 @@ export default function RolesPage() {
               <div className="mb-1.5 text-xs font-semibold text-ok">Granting</div>
               <div className="flex flex-wrap gap-1">
                 {added.map((p) => (
-                  <Pill key={p} className="font-mono">
-                    + {p}
+                  <Pill key={p}>
+                    + {permissionLabel(p)}
                   </Pill>
                 ))}
               </div>
@@ -218,8 +219,8 @@ export default function RolesPage() {
               <div className="mb-1.5 text-xs font-semibold text-bad">Removing</div>
               <div className="flex flex-wrap gap-1">
                 {removed.map((p) => (
-                  <Pill key={p} className="font-mono">
-                    − {p}
+                  <Pill key={p}>
+                    − {permissionLabel(p)}
                   </Pill>
                 ))}
               </div>

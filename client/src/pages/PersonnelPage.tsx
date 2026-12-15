@@ -70,6 +70,7 @@ export default function PersonnelPage() {
                       <div className="min-w-0">
                         <div className="font-medium">{r.fullName}</div>
                         <div className="font-mono text-xs text-ink-3">{r.memberCode}</div>
+                        {(r.unitCode ?? r.department) && <div className="text-xs text-ink-2 md:hidden">{r.unitCode ?? r.department}</div>}
                       </div>
                     </div>
                   ),

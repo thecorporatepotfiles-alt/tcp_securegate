@@ -165,6 +165,55 @@ export const credentialTypeLabel = (code?: string | null) => fromMap(CREDENTIAL_
 /** Temporary pass holder: PERSONNEL → "Resident / employee / staff", CONTRACTOR → "Staff & vendors", INDIVIDUAL. */
 export const tempHolderTypeLabel = (code?: string | null) => fromMap(TEMP_HOLDER_TYPE_LABEL, code);
 
+const PERMISSION_LABEL: Record<string, string> = {
+  'dashboard.view': 'Dashboard',
+  'presence.view': 'Who is inside',
+  'events.view': 'Gate register',
+  'events.correct': 'Register corrections',
+  'gate.operate': 'Gate screen',
+  'gate.manual_review': 'Manual reviews',
+  'units.view': 'View units',
+  'units.manage': 'Manage units',
+  'personnel.view': 'View people',
+  'personnel.manage': 'Manage people',
+  'credentials.view': 'View access cards',
+  'credentials.manage': 'Manage access cards',
+  'visitors.view': 'Own visitors',
+  'visitors.view_all': 'All visitors',
+  'visitors.create': 'Invite visitors',
+  'visitors.approve': 'Approve visitors',
+  'visitors.security_check': 'Visitor ID check',
+  'visitors.manage': 'Manage visits',
+  'contractors.view': 'View staff & vendors',
+  'contractors.manage': 'Manage staff & vendors',
+  'temp_access.view': 'View temporary passes',
+  'temp_access.manage': 'Issue temporary passes',
+  'vehicles.view': 'View vehicles',
+  'vehicles.manage': 'Manage vehicles',
+  'deliveries.view': 'View deliveries',
+  'deliveries.manage': 'Manage deliveries',
+  'deliveries.authorize': 'Authorize deliveries',
+  'deliveries.acknowledge': 'Own deliveries',
+  'alerts.view': 'View alerts',
+  'alerts.acknowledge': 'Acknowledge alerts',
+  'alerts.resolve': 'Resolve alerts',
+  'exceptions.view': 'View exceptions',
+  'exceptions.manage': 'Manage exceptions',
+  'handover.manage': 'Shift handovers',
+  'reports.view': 'Reports',
+  'reports.export': 'Export reports',
+  'audit.view': 'Audit trail',
+  'users.manage': 'Manage users',
+  'roles.manage': 'Configure roles',
+  'locations.manage': 'Sites & gates',
+  'settings.manage': 'Workflow settings',
+  'demo.reset': 'Reset demo data',
+};
+/** A short readable name for a permission code ("personnel.view" → "View people"); the code itself is never shown. */
+export function permissionLabel(code: string): string {
+  return PERMISSION_LABEL[code] ?? titleCase(code.replace(/[._]/g, ' '));
+}
+
 /** True when two labels read the same (ignoring case and surrounding spaces), e.g. "Employee" and "employee". */
 export function sameText(a?: string | null, b?: string | null): boolean {
   return !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();

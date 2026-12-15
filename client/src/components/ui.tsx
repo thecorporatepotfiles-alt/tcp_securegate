@@ -680,7 +680,9 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
     ro.observe(el);
     return () => ro.disconnect();
   }, [measure]);
-  // On narrow screens keep the selected tab in view, scrolling only the row (never the page).
+  // On narrow screens keep the selected tab in view, scrolling only the row (never the page). Counts that arrive
+  // after the first render widen the tabs, so check again once they load (not on every later count change).
+  const countsLoaded = tabs.map((t) => (t.count === undefined ? '0' : '1')).join('');
   useEffect(() => {
     const el = listRef.current;
     const tab = el?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -688,7 +690,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { valu
     const margin = 32;
     if (tab.offsetLeft < el.scrollLeft) el.scrollLeft = Math.max(0, tab.offsetLeft - margin);
     else if (tab.offsetLeft + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = tab.offsetLeft + tab.offsetWidth - el.clientWidth + margin;
-  }, [value]);
+  }, [value, countsLoaded]);
 
   return (
     // The baseline is an inset shadow, not a border the tabs overlap with a negative margin: that 1px
