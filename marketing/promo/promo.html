@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SecureGate promo frames</title>
+<style>
+@font-face{font-family:"Inter";src:url("../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");font-weight:100 900;font-display:block}
+:root{--bg:#f4f3ee;--card:#fff;--line:#e4e2d9;--ink:#16201b;--ink2:#4a544e;--ink3:#5f6762;
+--brand:#173226;--brand2:#102219;--deep:#0a1510;--gold:#b8913f;--gold2:#ddc18c;--goldt:#7a5f26;
+--ok:#1b7a4b;--okbg:#e5f3eb;--warn:#8f6200;--warnbg:#fcf2d9;--bad:#b02a2a;--info:#2a5698;--infobg:#e7eef9;--mute:#eeeeea;--gtext:#c9ddd1}
+*{box-sizing:border-box;margin:0}
+body{font-family:Inter,system-ui,sans-serif;background:#222;padding:40px;display:grid;gap:40px;justify-content:start;-webkit-font-smoothing:antialiased}
+.frame{position:relative;overflow:hidden;background:var(--brand2);color:#f1f7f3}
+.f169{width:1920px;height:1080px}.f11{width:1080px;height:1080px}.f916{width:1080px;height:1920px}
+.light{background:var(--bg);color:var(--ink)}
+/* decorative */
+.glow{position:absolute;border-radius:50%;filter:blur(0);opacity:.55}
+.ring{position:absolute;border:2px solid rgba(221,193,140,.18);border-radius:50%}
+.brand{display:flex;align-items:center;gap:14px;font-weight:600;color:var(--gold2);font-size:26px}
+.light .brand{color:var(--goldt)}
+.light .brand small{color:var(--ink3)}
+.brand small{display:block;font-size:15px;color:#9fb5a8;font-weight:500;letter-spacing:.02em}
+.kicker{font-size:24px;font-weight:600;color:var(--gold2)}
+.light .kicker{color:var(--goldt)}
+h1{font-size:84px;line-height:1.02;letter-spacing:-.03em;font-weight:700}
+h2{font-size:72px;line-height:1.04;letter-spacing:-.025em;font-weight:700}
+.sub{font-size:30px;line-height:1.4;color:var(--gtext);max-width:720px}
+.light .sub{color:var(--ink2)}
+.copy{position:absolute;display:grid;gap:26px;align-content:center}
+.tag{display:inline-flex;align-items:center;gap:10px;font-size:22px;font-weight:600;padding:10px 18px;border-radius:99px;background:rgba(221,193,140,.14);color:var(--gold2);justify-self:start}
+.light .tag{background:#efe6d0;color:var(--goldt)}
+.foot{position:absolute;bottom:44px;font-size:18px;color:#8fa699}
+.light .foot{color:var(--ink3)}
+/* phone */
+.phone{position:absolute;width:430px;background:var(--bg);color:var(--ink);border-radius:54px;border:14px solid #050b08;box-shadow:0 40px 90px rgba(0,0,0,.45),0 0 0 2px #26392f;overflow:hidden}
+.notch{height:34px;background:var(--card);display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:15px;font-weight:600}
+.notch i{width:110px;height:24px;background:#050b08;border-radius:0 0 16px 16px;margin-top:-10px}
+.ph-top{background:var(--card);border-bottom:1px solid var(--line);padding:8px 20px 16px}
+.ph-top .k{font-size:13px;color:var(--goldt);font-weight:700;letter-spacing:.04em}
+.ph-top .t{font-size:24px;font-weight:700;margin-top:2px}
+.ph-top .s{font-size:15px;color:var(--ink2)}
+.ph-body{padding:14px;display:grid;gap:14px}
+.sec{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px}
+.sec.hl{box-shadow:0 0 0 3px var(--gold),0 16px 40px rgba(16,34,25,.18)}
+.sec h3{display:flex;justify-content:space-between;align-items:center;font-size:17px;margin-bottom:10px}
+.cnt{font-size:13px;font-weight:700;border-radius:99px;padding:3px 10px;background:var(--warnbg);color:var(--warn)}
+.cnt.z{background:var(--mute);color:var(--ink3)}
+.item{border-top:1px solid var(--line);padding:12px 0 2px;display:grid;gap:8px}
+.sec h3+.item{border-top:0;padding-top:0}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.who{font-weight:700;font-size:17px}
+.meta{font-size:14px;color:var(--ink2)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.b{font-size:15px;font-weight:600;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 16px}
+.b.pri{background:var(--brand);border-color:var(--brand);color:#f1f7f3}
+.b.gold{background:var(--gold);border-color:var(--gold);color:#0a1510}
+.b.danger{color:var(--bad)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;border-radius:99px;padding:4px 10px;white-space:nowrap}
+.p-ok{background:var(--okbg);color:var(--ok)}.p-warn{background:var(--warnbg);color:var(--warn)}.p-info{background:var(--infobg);color:var(--info)}.p-mute{background:var(--mute);color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.bar{height:10px;border-radius:99px;background:var(--mute);position:relative;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0;border-radius:99px;background:var(--ok)}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--ink3)}
+/* notification */
+.notif{position:absolute;width:400px;background:rgba(255,255,255,.97);color:var(--ink);border-radius:24px;padding:16px 18px;box-shadow:0 24px 60px rgba(0,0,0,.35);display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:center}
+.notif .ic{width:44px;height:44px;border-radius:12px;background:var(--brand);display:grid;place-items:center}
+.notif b{font-size:16px}.notif p{font-size:15px;color:var(--ink2);line-height:1.35}
+.notif .app{font-size:12px;color:var(--ink3);font-weight:600}
+/* guard */
+.gate{position:absolute;background:var(--deep);color:#fff;border-radius:30px;border:12px solid #050b08;box-shadow:0 40px 90px rgba(0,0,0,.45),0 0 0 2px #26392f;overflow:hidden}
+.g-top{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid #1e3329}
+.g-top .t{font-weight:700;font-size:21px}.g-top .s{font-size:15px;color:var(--gtext)}
+.sim{font-size:12px;font-weight:700;border:1px solid var(--gold2);color:var(--gold2);border-radius:6px;padding:3px 7px}
+.clock{font-size:26px;font-weight:700;text-align:right}.clock small{display:block;font-size:13px;color:var(--gtext);font-weight:500}
+.g-body{padding:20px 22px;display:grid;gap:16px}
+.g-card{background:#102219;border:1px solid #26392f;border-radius:20px;padding:18px;display:grid;gap:12px}
+.g-card h3{font-size:19px}
+.g-card .meta{color:var(--gtext)}
+.field{font-size:14px;font-weight:600;color:var(--gtext);display:grid;gap:8px}
+.input{font-size:20px;min-height:56px;border-radius:14px;border:1px solid #2c4a3c;background:#0a1510;color:#fff;padding:14px 16px;display:flex;align-items:center}
+.input.f{border-color:var(--gold);box-shadow:0 0 0 2px rgba(184,145,63,.35)}
+.match{display:flex;justify-content:space-between;align-items:center;border:1px solid #2c4a3c;background:#173226;border-radius:14px;padding:14px 16px;font-size:18px}
+.match.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.gb{font-size:17px;font-weight:600;border-radius:14px;padding:14px 18px;background:#173226;border:1px solid #2c4a3c;color:#fff;text-align:center}
+.gb.gold{background:var(--gold);border-color:var(--gold);color:#0a1510}
+.gp-ok{background:#16392a;color:#7fdcab}.gp-warn{background:#3a2f12;color:#ecc66a}.gp-info{background:#1b2a42;color:#a9c5f3}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tiles.two{grid-template-columns:repeat(2,1fr)}
+.tile{background:#102219;border:1px solid #26392f;border-radius:18px;padding:16px;display:grid;gap:30px;font-size:17px;font-weight:700}
+.tile.gold{background:#c9a55a;border-color:#c9a55a;color:#0a1510}
+.tile svg{width:30px;height:30px}
+/* manager */
+.dash{position:absolute;background:var(--bg);color:var(--ink);border-radius:24px;border:1px solid #2c4a3c;box-shadow:0 40px 90px rgba(0,0,0,.45);overflow:hidden}
+.d-top{background:var(--card);border-bottom:1px solid var(--line);padding:16px 22px;display:flex;justify-content:space-between;align-items:center}
+.d-top b{font-size:20px}.d-top span{font-size:14px;color:var(--ink2)}
+.d-body{padding:18px 22px;display:grid;gap:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.kpi b{display:block;font-size:38px;letter-spacing:-.02em;line-height:1.05}
+.kpi span{font-size:14px;color:var(--ink2)}
+.kpi.acc b{color:var(--goldt)}
+.towers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.tower{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.tower h4{font-size:15px;display:flex;justify-content:space-between;margin-bottom:8px}
+.tower h4 span{font-weight:500;color:var(--ink3);font-size:12px}
+.fl{display:grid;grid-template-columns:20px repeat(4,1fr);gap:4px;margin-top:4px;align-items:center}
+.fl b{font-size:10px;color:var(--ink3);text-align:right;padding-right:3px;font-weight:600}
+.flat{height:16px;border-radius:4px;background:#c9ddd1;position:relative}
+.flat.v{background:var(--mute)}
+.flat.vis::after{content:"";position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
+.flat.del::before{content:"";position:absolute;top:4px;right:14px;width:8px;height:8px;border-radius:50%;background:var(--info)}
+/* office */
+.ofc{position:absolute;background:var(--card);color:var(--ink);border-radius:26px;padding:26px;box-shadow:0 30px 70px rgba(0,0,0,.35);display:grid;gap:14px}
+.ofc h3{font-size:26px;line-height:1.15}
+.steps{display:grid;gap:12px;list-style:none;padding:0}
+.steps li{display:grid;grid-template-columns:36px 1fr;gap:12px;align-items:start;font-size:19px;line-height:1.35}
+.steps li i{font-style:normal;width:36px;height:36px;border-radius:50%;background:var(--brand);color:#f1f7f3;display:grid;place-items:center;font-size:16px;font-weight:700}
+.feat{display:grid;gap:18px}
+.feat div{display:grid;grid-template-columns:52px 1fr;gap:16px;align-items:center;font-size:26px;font-weight:600}
+.feat svg{width:52px;height:52px;padding:12px;border-radius:14px;background:rgba(221,193,140,.14);stroke:var(--gold2)}
+.cta{display:inline-flex;font-size:26px;font-weight:700;background:var(--gold);color:#0a1510;padding:18px 30px;border-radius:18px;justify-self:start}
+.transparent{background:transparent!important}
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script>
+const shield = (c = '#ddc18c', s = 30) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true"><path fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round" d="M12 2.8 4.5 5.6v6.1c0 4.4 3.1 8.2 7.5 9.5 4.4-1.3 7.5-5.1 7.5-9.5V5.6z"/><path fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8.8 12 2.2 2.2 4.3-4.4"/></svg>`;
+const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = {
+  user: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/>',
+  box: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="m3.5 7.5 8.5 4.5 8.5-4.5M12 12v9"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  building: '<path d="M5 21V4.5h9V21M14 9h5v12M8 8h3M8 12h3M8 16h3M3 21h18"/>',
+  qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+};
+const brand = (light) => `<div class="brand">${shield(light ? '#7a5f26' : '#ddc18c', 40)}<div>TCP SecureGate<small>by The Corporate Pot</small></div></div>`;
+
+function phone({ x, y, scale = 1, hl = '', show = ['wait', 'deliv', 'help'], waiting = true, parcelState = 'ask' }) {
+  const S = {
+    wait: `<div class="sec ${hl === 'wait' ? 'hl' : ''}"><h3>Waiting at the gate <span class="cnt ${waiting ? '' : 'z'}">${waiting ? 1 : 0}</span></h3>
+      ${waiting ? `<div class="item"><div class="row"><div><div class="who">Arjun Nair</div><div class="meta">Family visit · Main Gate · 6:42 pm</div></div><span class="pill p-warn">Waiting</span></div>
+      <div class="btns"><span class="b pri">Approve</span><span class="b danger">Decline</span></div></div>` : `<div class="item"><div class="row"><div><div class="who">Arjun Nair</div><div class="meta">Approved by you · entering now</div></div><span class="pill p-ok"><i class="dot"></i>Approved</span></div></div>`}</div>`,
+    deliv: `<div class="sec ${hl === 'deliv' ? 'hl' : ''}"><h3>Deliveries at the gate <span class="cnt">1</span></h3>
+      <div class="item"><div class="row"><div><div class="who">ParcelGo courier</div><div class="meta">2 items · Main Gate · 6:40 pm</div></div><span class="pill ${parcelState === 'held' ? 'p-info' : 'p-warn'}">${parcelState === 'held' ? 'Held at gate' : 'Your decision'}</span></div>
+      ${parcelState === 'held' ? '<div class="btns"><span class="b">Mark collected</span></div>' : '<div class="btns"><span class="b pri">Allow to my door</span><span class="b">Leave at the gate</span></div>'}</div></div>`,
+    help: `<div class="sec ${hl === 'help' ? 'hl' : ''}"><h3>Daily help today</h3>
+      <div class="item"><div class="row"><div><span class="who">Sunita Devi</span> <span class="meta">· Cook</span></div><span class="pill p-mute">Left 9:10</span></div><div class="meta">In 7:42 am · Out 9:10 am</div><div class="bar"><i style="left:14%;width:12%"></i></div></div>
+      <div class="item"><div class="row"><div><span class="who">Raju Prasad</span> <span class="meta">· Driver</span></div><span class="pill p-ok"><i class="dot"></i>Inside</span></div><div class="meta">In 8:30 am · still inside</div><div class="bar"><i style="left:21%;width:54%"></i></div>
+      <div class="ticks"><span>6 am</span><span>12 pm</span><span>6 pm</span></div></div></div>`,
+    guests: `<div class="sec ${hl === 'guests' ? 'hl' : ''}"><h3>Expected guests</h3><div class="item"><div class="row"><div><div class="who">Kavya Mehta</div><div class="meta">Today, 8:00 pm · QR pass sent</div></div><span class="pill p-ok">Approved</span></div></div><div class="btns" style="margin-top:10px"><span class="b gold">Invite a guest</span></div></div>`,
+  };
+  return `<div class="phone" style="left:${x}px;top:${y}px;transform:scale(${scale});transform-origin:top left">
+    <div class="notch"><span>6:42</span><i></i><span>●●● 5G</span></div>
+    <div class="ph-top"><div class="k">MY HOME</div><div class="t">A-1204 · Mehta family</div><div class="s">Green Meadows Residency · Tower A</div></div>
+    <div class="ph-body">${show.map((k) => S[k]).join('')}</div></div>`;
+}
+
+function notif({ x, y, title, text }) {
+  return `<div class="notif" style="left:${x}px;top:${y}px"><div class="ic">${shield('#ddc18c', 26)}</div><div><div class="app">SECUREGATE · now</div><b>${title}</b><p>${text}</p></div></div>`;
+}
+
+function gate({ x, y, w = 820, mode = 'walkin', cols = 4 }) {
+  const body = mode === 'home'
+    ? `<div class="tiles${cols === 2 ? ' two' : ''}">
+        <div class="tile gold">${icon(I.user).replace('<svg', '<svg stroke="#0a1510"')}Visitor at the gate</div>
+        <div class="tile gold">${icon(I.qr).replace('<svg', '<svg stroke="#0a1510"')}Scan a pass</div>
+        <div class="tile">${icon(I.box).replace('<svg', '<svg stroke="#ddc18c"')}Delivery</div>
+        <div class="tile">${icon(I.clock).replace('<svg', '<svg stroke="#ddc18c"')}Daily help</div></div>
+       <div class="g-card"><h3>Waiting for a flat</h3>
+        <div class="row"><div><b style="font-size:18px">Arjun Nair</b><div class="meta">For A-1204 · Mehta family</div></div><span class="pill gp-warn">Asking flat</span></div>
+        <div class="row"><div><b style="font-size:18px">Pooja Sinha</b><div class="meta">For B-0703 · Khan family</div></div><span class="gb">Confirm by intercom</span></div></div>`
+    : `<div class="g-card"><h3>1 · Which flat?</h3>
+        <div class="field">Flat number or family name<div class="input f">A-12</div></div>
+        <div class="match on"><span><b>A-1204</b> · Mehta family</span><span class="meta">2 app users</span></div>
+        <div class="match"><span><b>A-1203</b> · Iyer family</span><span class="meta">1 app user</span></div></div>
+       <div class="g-card"><h3>2 · Who is visiting?</h3>
+        <div class="field">Visitor's name<div class="input">Arjun Nair</div></div>
+        <div class="gb gold">Register and ask the flat</div></div>`;
+  return `<div class="gate" style="left:${x}px;top:${y}px;width:${w}px">
+    <div class="g-top"><div style="display:flex;gap:14px;align-items:center">${shield('#ddc18c', 34)}<div><div class="t">Main Gate</div><div class="s">Green Meadows Residency</div></div><span class="sim">SIMULATED</span></div><div class="clock">18:42<small>Security guard</small></div></div>
+    <div class="g-body">${body}</div></div>`;
+}
+
+function dash({ x, y, w = 1060 }) {
+  const towers = ['A', 'B', 'C', 'D'].map((t, ti) => {
+    let rows = '';
+    for (let f = 12; f >= 1; f--) {
+      rows += `<div class="fl"><b>${f}</b>${[1, 2, 3, 4].map((n) => {
+        const k = (ti * 97 + f * 13 + n * 7) % 23;
+        const cls = k % 11 === 0 ? 'v' : (k === 5 || k === 17) ? 'vis' : k === 9 ? 'del' : '';
+        return `<div class="flat ${cls}"></div>`;
+      }).join('')}</div>`;
+    }
+    return `<div class="tower"><h4>Tower ${t}<span>44 / 48</span></h4>${rows}</div>`;
+  }).join('');
+  return `<div class="dash" style="left:${x}px;top:${y}px;width:${w}px">
+    <div class="d-top"><b>Green Meadows Residency</b><span>Site manager · today</span></div>
+    <div class="d-body"><div class="kpis"><div class="kpi"><b>176</b><span>Flats occupied of 192</span></div><div class="kpi"><b>23</b><span>Visitors inside</span></div><div class="kpi acc"><b>3</b><span>Waiting for a flat</span></div><div class="kpi"><b>11</b><span>Parcels at the gate</span></div></div>
+    <div class="towers">${towers}</div></div></div>`;
+}
+
+function office({ x, y, w = 560 }) {
+  return `<div class="ofc" style="left:${x}px;top:${y}px;width:${w}px"><span class="pill p-info" style="justify-self:start;font-size:15px">Orchid Business Park · Reception</span>
+    <h3>Client visit for B2-305 · Acme Analytics Pvt Ltd</h3>
+    <ol class="steps"><li><i>1</i><span>The employee invites the client, and a QR pass is issued.</span></li><li><i>2</i><span>Reception scans the pass and checks the visitor's ID.</span></li><li><i>3</i><span>Entry is recorded, and the host is told their guest has arrived.</span></li></ol></div>`;
+}
+
+const deco = (w, h) => `<div class="ring" style="width:${h * 1.3}px;height:${h * 1.3}px;right:${-h * 0.35}px;top:${-h * 0.15}px"></div><div class="ring" style="width:${h * 0.9}px;height:${h * 0.9}px;right:${-h * 0.15}px;top:${h * 0.05}px"></div>`;
+
+const FOOT = 'Sample screens with fictional data';
+const frames = [
+  // ---- 16:9 video frames
+  { id: '01-hero-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:740px">${brand()}<h1 style="font-size:72px">Every visitor, parcel and helper, approved by the flat.</h1><p class="sub" style="font-size:28px">Gate and visitor management for apartment complexes, gated communities and office complexes.</p></div>
+    ${phone({ x: 930, y: 170, scale: 0.92, hl: 'wait', show: ['wait', 'deliv'] })}${gate({ x: 1390, y: 250, w: 450, mode: 'home', cols: 2 })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '02-visitor-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:760px"><span class="tag">Visitors</span><h2>Visitor at the gate? Your phone asks you first.</h2><p class="sub">Approve or decline with one tap. If nobody answers, the guard can confirm by intercom, and it is recorded.</p></div>
+    ${phone({ x: 1170, y: 110, hl: 'wait', show: ['wait', 'guests'] })}
+    ${notif({ x: 1020, y: 620, title: 'Arjun Nair is at Main Gate', text: 'Family visit for A-1204. Approve or decline.' })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '03-parcels-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:760px"><span class="tag">Deliveries</span><h2>Parcels: let them up, or leave them at the gate.</h2><p class="sub">Decide from your phone. Parcels left at the gate stay on your list until you mark them collected.</p></div>
+    ${phone({ x: 1170, y: 110, hl: 'deliv', show: ['deliv', 'wait'], waiting: false })}
+    ${notif({ x: 1000, y: 700, title: 'ParcelGo delivery for A-1204', text: '2 items at Main Gate. Allow to your door or leave at the gate?' })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '04-daily-help-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:760px"><span class="tag">Daily help</span><h2>Know when your cook, maid or driver comes and goes.</h2><p class="sub">Daily help have passes for their hours and the flats they serve. You see every in and out time.</p></div>
+    ${phone({ x: 1170, y: 110, hl: 'help', show: ['help', 'guests'] })}
+    ${notif({ x: 1000, y: 760, title: 'Raju Prasad (driver) arrived', text: 'Entered at Main Gate, 8:30 am.' })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '05-guard-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:700px"><span class="tag">At the gate</span><h2>The guard finds any flat in seconds.</h2><p class="sub">Search by flat number or family name, register the visitor, and the residents are asked at once. Entry is recorded only after approval.</p></div>
+    ${gate({ x: 930, y: 150, w: 860, mode: 'walkin' })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '06-towers-16x9', cls: 'f169 light', html: `
+    <div class="copy" style="left:120px;top:0;bottom:0;width:620px">${brand(true)}<span class="tag">Site manager</span><h2>One view of every tower.</h2><p class="sub">Who is inside right now, parcels waiting, visitors waiting for a flat, and every entry and exit on record.</p></div>
+    ${dash({ x: 790, y: 120, w: 1030 })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '07-offices-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:720px"><span class="tag">Office complexes</span><h2>The same app runs your office complex.</h2><p class="sub">Offices replace flats, employees replace residents, and the gate becomes reception. Vendors get passes for their permitted hours.</p></div>
+    ${office({ x: 1010, y: 250, w: 700 })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  { id: '08-end-16x9', cls: 'f169', html: `${deco(1920, 1080)}
+    <div class="copy" style="left:120px;top:0;bottom:0;width:900px">${brand()}<h1>Safer gates. Happier residents.</h1>
+      <div class="feat"><div>${icon(I.user)}Visitors approved by the flat</div><div>${icon(I.box)}Parcels allowed or held at the gate</div><div>${icon(I.clock)}Daily help attendance</div><div>${icon(I.building)}Apartments, villas and offices</div></div>
+      <span class="cta">Book a demo</span></div>
+    ${phone({ x: 1250, y: 120, hl: '', show: ['wait', 'deliv'] })}
+    <div class="foot" style="left:120px">${FOOT}</div>` },
+  // ---- square posts
+  { id: '11-hero-1x1', cls: 'f11', html: `${deco(1080, 1080)}
+    <div class="copy" style="left:80px;top:80px;width:560px;align-content:start;gap:22px">${brand()}<h2 style="font-size:60px">Every visitor approved by the flat.</h2><p class="sub" style="font-size:24px">Gate management for apartments, gated communities and offices.</p></div>
+    ${phone({ x: 600, y: 230, scale: 0.92, hl: 'wait', show: ['wait', 'deliv', 'help'] })}
+    <div class="foot" style="left:80px;bottom:56px">${FOOT}</div>` },
+  { id: '12-parcels-1x1', cls: 'f11', html: `${deco(1080, 1080)}
+    <div class="copy" style="left:80px;top:80px;width:540px;align-content:start;gap:22px"><span class="tag">Deliveries</span><h2 style="font-size:58px">Let them up, or leave it at the gate.</h2><p class="sub" style="font-size:24px">Decide from your phone. Mark held parcels as collected.</p></div>
+    ${phone({ x: 600, y: 230, scale: 0.92, hl: 'deliv', show: ['deliv', 'help'] })}
+    <div class="foot" style="left:80px;bottom:56px">${FOOT}</div>` },
+  { id: '13-daily-help-1x1', cls: 'f11', html: `${deco(1080, 1080)}
+    <div class="copy" style="left:80px;top:80px;width:540px;align-content:start;gap:22px"><span class="tag">Daily help</span><h2 style="font-size:58px">See when your help comes and goes.</h2><p class="sub" style="font-size:24px">In and out times for cooks, maids and drivers, every day.</p></div>
+    ${phone({ x: 600, y: 230, scale: 0.92, hl: 'help', show: ['help', 'deliv'] })}
+    <div class="foot" style="left:80px;bottom:56px">${FOOT}</div>` },
+  { id: '14-towers-1x1', cls: 'f11 light', html: `
+    <div class="copy" style="left:80px;top:80px;width:900px;align-content:start;gap:18px">${brand(true)}<h2 style="font-size:56px">One view of every tower.</h2></div>
+    ${dash({ x: 80, y: 360, w: 920 })}
+    <div class="foot" style="left:80px;bottom:40px">${FOOT}</div>` },
+  // ---- vertical
+  { id: '21-hero-9x16', cls: 'f916', html: `${deco(1080, 1920)}
+    <div class="copy" style="left:90px;top:120px;width:900px;align-content:start;gap:26px">${brand()}<h1 style="font-size:88px">Every visitor, parcel and helper, approved by the flat.</h1><p class="sub" style="font-size:32px">For apartment complexes, gated communities and office complexes.</p></div>
+    ${phone({ x: 300, y: 820, scale: 1.12, hl: 'wait', show: ['wait', 'deliv'] })}
+    <div class="foot" style="left:90px;bottom:60px">${FOOT}</div>` },
+  // ---- transparent cut-outs for animation
+  { id: '31-cutout-phone-home', cls: 'transparent', size: [470, 980], html: phone({ x: 6, y: 6, show: ['wait', 'deliv', 'help'] }) },
+  { id: '32-cutout-phone-visitor', cls: 'transparent', size: [470, 560], html: phone({ x: 6, y: 6, hl: 'wait', show: ['wait'] }) },
+  { id: '33-cutout-phone-parcel', cls: 'transparent', size: [470, 560], html: phone({ x: 6, y: 6, hl: 'deliv', show: ['deliv'] }) },
+  { id: '34-cutout-notification', cls: 'transparent', size: [440, 130], html: notif({ x: 10, y: 10, title: 'Arjun Nair is at Main Gate', text: 'Family visit for A-1204. Approve or decline.' }) },
+  { id: '35-cutout-guard-screen', cls: 'transparent', size: [900, 720], html: gate({ x: 10, y: 10, w: 860, mode: 'walkin' }) },
+  { id: '36-cutout-towers', cls: 'transparent', size: [1080, 760], html: dash({ x: 10, y: 10, w: 1040 }) },
+];
+
+document.getElementById('out').innerHTML = frames.map((f) => `<div class="frame ${f.cls}" data-id="${f.id}" style="${f.size ? `width:${f.size[0]}px;height:${f.size[1]}px` : ''}">${f.html}</div>`).join('');
+</script>
+</body>
+</html>
