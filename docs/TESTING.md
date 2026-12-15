@@ -3,85 +3,165 @@
 ## How to run
 
 ```bash
-npm test             # 107 API & business-logic tests (Vitest + Supertest, in-memory SQLite, frozen clock)
-npm run typecheck    # server + client TypeScript
-npm run build && npm run e2e   # browser smoke test at desktop/tablet/mobile widths (Playwright + Chromium)
+npm test                         # {{COUNT_DEFAULT}} API and business-logic tests (Vitest + Supertest, in-memory SQLite, frozen clock)
+npm run typecheck                # TypeScript checks of the server, shared code and the web client
+npm run build && npm run e2e     # browser smoke test: {{COUNT_E2E}} checks at desktop, tablet and mobile widths (Playwright + Chromium)
 ```
 
 Browser edition (see [BROWSER_EDITION.md](BROWSER_EDITION.md)):
 
 ```bash
-npx vitest run -c vitest.browser.config.ts   # the same 107 server tests through the browser stack (sql.js, Express shim, noble crypto)
-npx vitest run -c vitest.sqljs.config.ts     # server tests + 77 tests comparing the sql.js wrapper with native better-sqlite3
-npx vitest run -c vitest.shims.config.ts     # server tests + 84 Express/cookie/supertest shim tests
-npx vitest run -c vitest.crypto.config.ts    # 16 tests cross-checking the browser crypto against node:crypto
-npm run build:browser && npm run e2e:browser # Chromium smoke test of the single-file build (normal and strict CSP)
+npx vitest run -c vitest.browser.config.ts    # the same {{COUNT_DEFAULT}} server tests through the browser stack (sql.js, Express shim, noble crypto)
+npx vitest run -c vitest.sqljs.config.ts      # {{COUNT_SQLJS}} tests: the server suite on the sql.js wrapper, plus tests comparing it with native better-sqlite3
+npx vitest run -c vitest.shims.config.ts      # {{COUNT_SHIMS}} tests: the server suite through the Express, helmet, cookie-parser and supertest shims and the browser crypto, plus the shims' own tests
+npx vitest run -c vitest.crypto.config.ts     # {{COUNT_CRYPTO}} tests cross-checking the browser crypto against node:crypto
+npm run build:browser && npm run e2e:browser  # {{COUNT_E2E_BROWSER}} checks of the single-file build in Chromium (normal and strict content security policy)
 ```
 
-Tests run against a fresh in-memory database seeded with the synthetic dataset and a frozen clock (`2026-10-24 11:30 IST`), so time-based rules (expiry, overdue, session timeout) are tested deterministically by advancing the clock.
+The two e2e scripts need Playwright with Chromium (`npm i -D playwright && npx playwright install chromium` if it is not installed globally). They write screenshots to `./screenshots` (git-ignored).
+
+### Test environment
+
+- Each server test starts from a fresh in-memory database: migrations, the production baseline (roles, permission catalogue, default grants) and the synthetic demo dataset at a reduced size (150 people). `server/test/helpers.ts` signs in through the demo sign-in and resets the rate limiters.
+- The clock is frozen at **2026-10-24 11:30 IST** (a Saturday), in the `Asia/Kolkata` time zone. Time-based rules (pass validity, expiry, overdue visitors, uncollected parcels, session timeout, permitted hours of daily help) are tested by setting or advancing the clock, so results never depend on when the suite runs.
+- The demo dataset gives every test the same anchors: flat **A-1204 · Mehta family** at Green Meadows Residency with two host accounts (`gm.a1204`, `gm.a1204b`); its neighbour **A-1203 · Nair family**, which has no host account; **B-0703** with one host (`gm.b0703`); villa **V-12** at Lakeview Villas (`lv.v12`); office **B2-305** at Orchid Business Park (`obp.host`); the maid **Kamala Bai**, who serves A-1204, A-1203 and B-0703 between 08:00 and 12:00; an uncollected parcel held at the gate for A-1204; and at each site a walk-in waiting for a unit without an app account.
+- `sites-units.test.ts` also seeds the dataset at its default size (about 1,200 people), and checks the migrations on new and upgraded databases.
+
+## What the suites cover
+
+File names, test names and settings keep the internal names of the data model in places: for example `personnel-credentials.test.ts` covers people (residents, employees and site staff) and their access cards, and `DEMO_PERSONNEL_COUNT` sets the number of people in the demo dataset.
+
+### Server tests (`server/test`)
+
+| File | Covers |
+|---|---|
+| `auth-rbac.test.ts` | Sign-in, account lockout, idle-session expiry, logout, the CSRF header, demo sign-in and reset switched off in production, field-level validation errors; guards limited to gate operations, auditors read-only, denied actions audited, permission changes applied on the next request, the System Administrator's locked permissions, deactivated users, Site Managers limited to assignable roles and their own sites; site isolation (the management office's consolidated view, site users see only their site, guards cannot operate another site's gate, movement between sites is not automatically authorized). |
+| `browser-review-fixes.test.ts` | Fixes from the browser-edition review that live in shared server code: fixed `400`/`415` answers for malformed requests and `404`/`412`/`416` answers for errors serving the client, with nothing logged; marking a visitor as arrived is idempotent, so the unit's hosts are notified once. |
+| `gate-events.test.ts` | Verify, then record: a check alone changes nothing; duplicate submissions; inconsistent state across sites needs a manual review; exits without an entry; expired checks; checks bound to their operator; the repeated-failure alert; the manual-review workflow; corrections that keep history; append-only storage of movement and audit records; presence always derived from the latest valid event. |
+| `labels-links.test.ts` | Readable labels instead of internal codes in the register and CSV export; links generated by the server point at the current client routes. |
+| `oversight-reports-audit.test.ts` | Alerts (acknowledge, resolve, configurable rules); exceptions and shift handover; dashboard counts match report totals; CSV export returns exactly the filtered rows, is audited, neutralises spreadsheet formulas and is stamped with the local date; reports enforce site scope; the hash-chained audit trail, tamper detection, no secrets logged; demo seeding without duplicates; persistence across a restart; demo reset restricted. |
+| `personnel-credentials.test.ts` | People: adding a resident (audited), unique member IDs, partial updates, search by name, member ID, unit and card number; residents and employees need a unit at their own site, site staff belong to a team, moves between units and person types, filters and lookups, the unit shown at the gate and in the register. Access cards: assign and block (with alert and audit), duplicates, replacement, inactive cards and people refused, temporary cards that expire, identification by member ID alone needs a manual review. |
+| `role-workflows.test.ts` | Each demo role reaches the endpoints its workflow depends on (`admin`, `mgmt.admin`, `gm.manager`, `gm.a1204`, `obp.host`, `auditor`); the guard's gate flow end to end; a host's approver lookup; sort direction without a sort key. |
+| `routing-scope.test.ts` | Regression tests from the review of the sites-and-units conversion: default approver routing and decision routes (`UNIT`, `APPROVER`, `GATE`); *My home* tells the unit which visits it decides; host privacy beyond the API surface; what guards see of a unit and of another site's pass or card; who may leave a parcel at the gate; unit and block filters; the demo seed's walk-ins and featured car. |
+| `security-regressions.test.ts` | Regression tests from the independent authorization review, plus the password-hash fix from the browser-edition review (see below). |
+| `sites-units.test.ts` | Migration `0003_sites_units.sql` on a new database and on a populated database at `0002`; the production bootstrap without demo data; the default-size demo dataset: about 1,200 people and idempotent, the organization with five sites, their types and gates, units at all four complexes, the demo accounts exactly as listed with host accounts linked to their unit, people in units at their own site and site staff in teams, daily help serving units, vehicles, visits and deliveries linked to units at the same site, a week of everyday movement, no phone numbers, and a vocabulary check that no seeded text uses wording of the former edition. |
+| `units-hosts.test.ts` | The units API (list, filters, blocks, detail, create and edit, lookup at the gate); host privacy; visits by unit (auto-approved invites, decisions by any host of the unit, staff approvers, walk-ins, intercom confirmation); deliveries by unit (the unit decides, leave at the gate, collection, the uncollected-parcel alert, expected deliveries); staff & vendors serving units (notifications and attendance); *My home*; the register and reports by unit and block; the rule that only host accounts act for a unit; simulated-scanner samples at each guard's site verify to what they advertise. |
+| `vehicles-deliveries-contractors.test.ts` | Vehicle registration and movement, a resident's vehicle with its unit and parking slot, vehicle movement separate from the people inside, unregistered vehicles added at the gate as pending; delivery arrival, decision, receipt and departure, a courier leaving without receipt, guards deciding only when configured, the unconfirmed-receipt alert; staff & vendor search and history, refusal of expired, cancelled, inactive and out-of-hours records, temporary passes until expiry or revocation. |
+| `visitors.test.ts` | The site office registers a visitor for A-1204 and the flat's host decides: request, approval, QR pass, recorded entry and exit; segregation of duties; only the unit's hosts decide, once; declines need a reason and never yield a valid pass; cancelled, expired, forged, other-site and not-yet-valid passes; the ID check before the pass; configured transitions; walk-in, acknowledgement and the waiting list; overdue visitors and the overstay alert; hosts see only their own visits and pass tokens are restricted. |
+
+### Browser-edition tests (`browser/test`)
+
+| File | Config | Covers |
+|---|---|---|
+| `better-sqlite3.sqlite.test.ts` | sql.js | The sql.js wrapper compared with native better-sqlite3 |
+| `app.shims.test.ts` | shims | `server/src/app.ts` on the browser shims, plus differential checks of the supertest shim against real supertest and Express |
+| `express.shims.test.ts` | shims | The Express shim against real Express 5: status, body and headers must match |
+| `crypto-equivalence.shims.test.ts` | crypto | The browser crypto against `node:crypto`: password hashing (byte-identical keys, including a stored hash with an empty key, which never verifies), SHA-256 digests, random tokens and signed QR access tokens |
+
+### End-to-end smoke tests
+
+- `npm run e2e` (`scripts/e2e-smoke.cjs`) starts the built server on a throw-away demo database and, with Chromium at desktop (1440 px), tablet (820 px) and mobile (390 px) widths: signs in through the demo role selector; opens every major list, form, detail and administration screen, failing on page errors, console errors, a missing heading, a load error or horizontal overflow; checks that old paths redirect to the new ones; signs in as the resident host of A-1204, who must land on *My home*, see the unit, and get the not-authorized page for site-wide screens (presence, register, dashboard, people, units); clicks through the gate flow (simulated QR scan, verify, record entry); and reloads to confirm the change persisted.
+- `npm run e2e:browser` (`scripts/e2e-browser.cjs`) checks the single-file build: its build stamp matches the current commit and sources, it boots under a permissive policy (WebAssembly engine) and under a strict content security policy with no network access (asm.js engine), it renders the screens at three widths, exports a CSV report, records at the gate and keeps the change across reloads, keeps only one tab active, and makes no network requests beyond loading itself.
 
 ## Acceptance scenarios → tests
 
+Test names are quoted as `file` › *test name*. Some test names still carry the numbers of the original scenario list (for example *scenario 27*); the table below is numbered afresh.
+
 | # | Scenario | Where it is verified |
 |---|---|---|
-| 1 | Administrator creates a synthetic personnel record | `personnel-credentials.test.ts` › scenario 1 |
-| 2 | Credential assigned and blocked | `personnel-credentials.test.ts` › scenario 2 (also asserts alert + audit) |
-| 3 | Inactive credential rejected | `personnel-credentials.test.ts` › scenario 3 (inactive credential and inactive personnel) |
-| 4 | Host creates a visitor request | `visitors.test.ts` › scenarios 4–6, 8, 9 |
-| 5 | Officer approves or rejects | `visitors.test.ts` › approval flow; *rejected requests require a reason and never produce a valid pass* |
-| 6 | Approved request generates a valid QR pass | `visitors.test.ts` › token is opaque `SGV1.<nonce>.<mac>`, verifies as *Verified* |
-| 7 | Expired and cancelled passes rejected | `visitors.test.ts` › scenario 7 |
-| 8 | Gate operator records an authorized visitor entry | `visitors.test.ts` › scenarios 4–6, 8, 9 |
-| 9 | Recorded exit updates current status | `visitors.test.ts`; `gate-events.test.ts` › *verification alone does not change status…* |
-| 10 | Duplicate entry/exit submissions handled safely | `gate-events.test.ts` › scenario 10 (idempotency key, reused attempt, second entry) |
-| 11 | Temporary credential expires correctly | `personnel-credentials.test.ts` › scenario 11; temporary access in `vehicles-deliveries-contractors.test.ts` |
-| 12 | Contractor searched and history viewed | `vehicles-deliveries-contractors.test.ts` › scenario 12 |
-| 13 | Delivery arrival registered | `vehicles-deliveries-contractors.test.ts` › scenarios 13 & 14 |
-| 14 | Delivery receipt acknowledged and audited | `vehicles-deliveries-contractors.test.ts` › scenarios 13 & 14 |
-| 15 | Vehicle registered, entry and exit recorded | `vehicles-deliveries-contractors.test.ts` › scenario 15 |
-| 16 | Vehicle movement separate from occupant movement | `vehicles-deliveries-contractors.test.ts` › scenario 16 |
-| 17 | Waiting list shows pending visitors | `visitors.test.ts` › scenario 17 |
-| 18 | HQ views consolidated summaries | `auth-rbac.test.ts` › *HQ sees consolidated summaries* |
-| 19 | Local users cannot access other locations | `auth-rbac.test.ts` › *local users only see their location*, *guards cannot operate gates of another location* |
-| 20 | Alerts acknowledged and resolved | `oversight-reports-audit.test.ts` › scenario 20 |
-| 21 | Administrative exceptions created and resolved | `oversight-reports-audit.test.ts` › scenario 21 (+ handover) |
-| 22 | Reports and CSV exports return accurate filtered records | `oversight-reports-audit.test.ts` › *dashboard counts match report totals*, *CSV export returns exactly the filtered rows* |
-| 23 | Important actions appear in the audit trail | `oversight-reports-audit.test.ts` › scenario 23 (+ tamper detection, no secrets logged) |
-| 24 | Refreshing preserves database-backed changes | `oversight-reports-audit.test.ts` › scenario 24 (file database reopened); e2e › reload after recording |
-| 25 | Major screens work on desktop, tablet and mobile | `npm run e2e` (28 list/admin screens + 11 detail/edit screens × 3 viewports + gate flow = 120 checks; fails on page/console errors, missing headings or horizontal overflow) |
-| 26 | Every role completes its permitted workflow | `role-workflows.test.ts` (per-role endpoints; every simulated-scanner sample yields its advertised result) |
-| 27 | Invalid input, expired sessions, permission changes | `auth-rbac.test.ts` › invalid input, idle-session expiry, permission change on next request, deactivated users |
-| 28 | Demo seeding does not create duplicates | `oversight-reports-audit.test.ts` › scenario 28 |
+| 1 | A site manager adds a resident to a flat, and units are managed per site | `personnel-credentials.test.ts` › *scenario 1: a site manager adds a synthetic resident (audited)*, *residents and employees need a unit at their own site*, *site staff have no unit and belong to a team*; `units-hosts.test.ts` › *site managers create and edit units at their site only (audited); guards cannot* |
+| 2 | A resident invites a guest and gets an auto-approved pass | `units-hosts.test.ts` › *a host invite for its own unit is approved at once with a pass (setting on)* |
+| 3 | The site office registers a visitor; the unit's host approves; QR pass; entry and exit recorded | `visitors.test.ts` › *scenarios 4–6, 8, 9: request → approval → QR pass → recorded entry → exit*; `units-hosts.test.ts` › *a visit registered by the site office needs the unit’s decision; any host of the unit may give it* |
+| 4 | Declines, segregation of duties and a single decision per visit | `visitors.test.ts` › *scenario 5: rejected requests require a reason and never produce a valid pass*, *enforces segregation of duties: whoever registers a visit cannot also approve it*, *only the unit’s hosts can decide, and only once* |
+| 5 | Who decides when the unit cannot (decision routes) | `routing-scope.test.ts` › *a lone host’s invite with auto-approval off is confirmed at the gate; nobody is asked who cannot approve*, *staff registering a visit for a unit without an app account: decided at the gate, the site office is told so*, *site staff who approve visitors are the default when the unit cannot decide (method STAFF)*, *My home tells the unit which visits it decides*; `units-hosts.test.ts` › *with auto-approval off, another host of the unit decides (method HOST)*, *a member of the site staff chosen as approver approves for the site office (method STAFF)* |
+| 6 | A walk-in is approved by the unit with one tap | `units-hosts.test.ts` › *walk-in by unit notifies every host of the unit; any of them approves*; `visitors.test.ts` › *scenario 17: walk-in → host notified → acknowledged → approved; waiting list shows pending visitors* |
+| 7 | Intercom confirmation at the gate | `units-hosts.test.ts` › *intercom confirmation: explicit, audited, names who confirmed, issues the pass, only once*, *intercom confirmation tells the unit’s hosts, is refused when off and only for visitors waiting at the gate* |
+| 8 | A delivery is allowed in by the unit and received | `units-hosts.test.ts` › *a delivery for a unit: occupant by default, every host told, the unit decides*; `vehicles-deliveries-contractors.test.ts` › *scenarios 13 & 14: arrival registered, authorized, receipt acknowledged (audited), departure recorded*, *guards cannot authorize deliveries unless configured* |
+| 9 | A delivery is left at the gate and collected later | `units-hosts.test.ts` › *leave at the gate: held, courier departs as usual, collected later (audited); alert if never collected*, *holding at the gate can be turned off*; `routing-scope.test.ts` › *a guard cannot decide “leave at the gate” for the unit unless guards may decide deliveries*, *once the unit allowed it in, the gate may take the parcel instead* |
+| 10 | A resident registers an expected delivery | `units-hosts.test.ts` › *a host registers an expected delivery for its unit; on arrival it needs no further decision* |
+| 11 | Daily help: units served, notifications to those units and today's attendance | `units-hosts.test.ts` › *units served are set on create and update (same site), shown on rows and filterable*, *entries and exits of daily help notify the hosts of the units served; attendance shows on My home*; `vehicles-deliveries-contractors.test.ts` › *scenario 12: a contractor record can be searched and its history viewed*, *expired, cancelled, inactive and out-of-hours staff & vendor access is rejected* |
+| 12 | *My home* shows the host's own unit only | `units-hosts.test.ts` › *summarizes the host’s own unit only* |
+| 13 | Host privacy: a host never sees or touches another unit | `units-hosts.test.ts` › *a host of A-1204 cannot read A-1203’s visits, deliveries, staff, vehicles or people (404/403)*, *hosts get no site-wide presence, register, reports, dashboard, alerts or exceptions*, *a site-wide permission granted to hosts is refused, and never effective if present*, *lookups of approvers, hosts and recipients show a host only its own unit’s accounts*, *notifications about another unit never reach a host*, *a host invites only for its own unit, and registers expected deliveries only for it*; `routing-scope.test.ts` › *a HOST role_permissions row outside the ceiling never brings site-wide notifications to hosts*, *a visitor record entered for another unit or site is not reused (nor disclosed) for a host*; `visitors.test.ts` › *hosts see only their own visits; pass tokens are restricted*; the [host-privacy probe](#host-privacy-probe) |
+| 14 | Guards see what the gate needs | `units-hosts.test.ts` › *unit lookup at the gate: by flat number or occupant, with host names, at the guard’s own site*; `routing-scope.test.ts` › *unit detail for a guard: the unit, its hosts and counts — not who lives there, who is inside or its history*, *a pass or card of another site shows only which site it is for* |
+| 15 | The register and reports filtered by unit and by block | `units-hosts.test.ts` › *site staff see the activity of one unit or block*; `routing-scope.test.ts` › *contractor movement can be narrowed to the unit a crew works for*, *a block name used at two sites needs the site; one site’s block never merges with another’s* |
+| 16 | Vehicles: registered to a unit with a parking slot, moving separately from their occupants | `vehicles-deliveries-contractors.test.ts` › *scenario 15: a vehicle can be registered and its entry and exit recorded*, *a resident’s vehicle belongs to a unit at its registered site, with a parking slot*, *scenario 16: vehicle movement remains separate from occupant movement*, *unregistered vehicles are registered at the gate as pending and require manual review* |
+| 17 | Multi-site management office; each site sees only itself | `auth-rbac.test.ts` › *the management office sees consolidated summaries across all sites*, *site users only see their site*, *guards cannot operate gates of another site*, *does not treat movement between sites as automatically authorized*; `gate-events.test.ts` › *detects inconsistent state across sites and requires manual review* |
+| 18 | Blocked and inactive cards are refused | `personnel-credentials.test.ts` › *scenario 2: a credential can be assigned and blocked; blocked credentials are rejected and alerted*, *scenario 3: inactive cards and inactive people are rejected*; `security-regressions.test.ts` › *a card blocked or a person deactivated after verification cannot be admitted* |
+| 19 | Duplicate entries and exits are handled safely | `gate-events.test.ts` › *scenario 10: duplicate submissions are handled safely*, *rejects exits without a recorded entry*, *verification alone does not change status; recording does (and exit updates it)* |
+| 20 | Expiry of passes, cards, checks and visits | `personnel-credentials.test.ts` › *scenario 11: a temporary credential expires correctly*; `visitors.test.ts` › *scenario 7: cancelled and expired passes are rejected*, *marks overdue visitors and raises an overstay alert*; `vehicles-deliveries-contractors.test.ts` › *a temporary pass works until it expires or is revoked*; `gate-events.test.ts` › *verifications expire before they can be recorded* |
+| 21 | Manual review of a denied check | `gate-events.test.ts` › *denied verification cannot be bypassed; an authorized reviewer can approve one movement*, *blocked credentials are not eligible for manual review and requesters cannot decide their own review*; `personnel-credentials.test.ts` › *identifying by member ID without a card requires manual review* |
+| 22 | Corrections keep history | `gate-events.test.ts` › *voiding an event keeps the original, recomputes status and is audited*, *a missing exit can be recorded as a marked correction entry*, *presence always equals the latest valid event (derived, never edited)*; `security-regressions.test.ts` › *missing-movement corrections cannot target records outside the corrector’s sites*, *a missing exit must be recorded at the site where the subject is inside* |
+| 23 | Alerts are raised, acknowledged and resolved | `oversight-reports-audit.test.ts` › *alerts can be acknowledged and resolved without deleting the underlying record*, *alert rules are configurable*; `gate-events.test.ts` › *raises a repeated-failure alert*; `vehicles-deliveries-contractors.test.ts` › *unconfirmed receipts raise an alert after the configured time*; uncollected parcels in scenario 9 |
+| 24 | Exceptions and shift handover | `oversight-reports-audit.test.ts` › *exceptions move Open → Under Review → Resolved with a required note and history*, *shift handover summarises open items and must be acknowledged by the incoming user* |
+| 25 | Reports and CSV exports return accurate, filtered records | `oversight-reports-audit.test.ts` › *dashboard counts match report totals and persisted records*, *CSV export returns exactly the filtered rows and is audited*, *CSV export neutralises spreadsheet formulas*, *report queries enforce site permissions*, *is stamped with the local date in the configured time zone*; `labels-links.test.ts` › *a vehicle without an owner name or model shows labels, not internal codes, in the register and CSV export* |
+| 26 | Important actions appear in an intact audit chain | `oversight-reports-audit.test.ts` › *important actions appear in an intact, hash-chained audit trail*, *detects tampering with audit records*, *never logs passwords or tokens*; `gate-events.test.ts` › *movement events and audit records are append-only at the database level* |
+| 27 | Refreshing keeps database-backed changes | `oversight-reports-audit.test.ts` › *scenario 24: database-backed changes survive an application restart* (a file database reopened); `npm run e2e` and `npm run e2e:browser` reload after recording |
+| 28 | Every role completes its permitted workflow; permissions are enforced | `role-workflows.test.ts` › *… can reach its workflow* (one test per role), *guard can operate its gate end to end*, *host workflow: look up who can approve a visitor at the site*; `auth-rbac.test.ts` › *restricts guards to gate operations*, *keeps auditors read-only*, *records denied actions in the audit trail*, *limits site managers to assignable roles and their own sites*; `units-hosts.test.ts` › *only host accounts act for a unit, and every host account has one* |
+| 29 | Invalid input, expired sessions and permission changes | `auth-rbac.test.ts` › *validates input and returns field-level errors (scenario 27: invalid input)*, *expires idle sessions (scenario 27: expired sessions)*, *applies permission changes on the next request (scenario 27: permission changes)*, *immediately invalidates sessions of deactivated users*; `browser-review-fixes.test.ts` › *answers 415/400 with fixed messages and logs nothing* |
+| 30 | Demo seeding is complete and idempotent | `oversight-reports-audit.test.ts` › *scenario 28: demo seeding does not create duplicates*; `sites-units.test.ts` › *is about 1,200 people at the default size and is idempotent* and the other *demo dataset (default size)* tests; `routing-scope.test.ts` › *has walk-ins approved by a host and by intercom, and a car for the featured flat*; `units-hosts.test.ts` › *cover the everyday cases at each guard’s own site and verify to what they advertise* |
+| 31 | An existing database upgrades to sites and units | `sites-units.test.ts` › *adds the site, unit and host columns and tables on a new database*, *enforces the new value lists and one code per unit at a site*, *upgrades a database at 0002 that already holds data*, *creates the roles, the permission catalogue and the default grants for units* |
+| 32 | Major screens work on desktop, tablet and mobile, for staff and for a resident host | `npm run e2e`; `npm run e2e:browser` for the browser edition |
 
 ## Additional behaviour covered
 
-- Segregation of duties (requester cannot approve), single decision per request, configurable transitions enforced server-side.
-- Security-verification step gating pass issue; overdue detection and overstay alerts; exit always possible for an overdue visitor.
-- Manual review: denied results cannot be bypassed; eligible results can be referred; reviewer cannot be the requester; approved review permits exactly one movement.
-- Corrections void events without deleting them; missing movements are added as marked correction entries; presence always equals the latest valid event; database triggers block updates/deletes of movement and audit records.
-- Verification TTL, operator binding of verifications, repeated-failure alerts, configurable alert rules.
-- CSV formula-injection neutralization; auditors read-only; demo login/reset disabled in production mode; CSRF header enforcement; account lockout.
-- Partial updates never reset omitted fields (regression for Zod default behaviour).
+- Segregation of duties (whoever registers a visit cannot decide it unless the setting allows), one decision per visit, and configurable status transitions enforced on the server.
+- The ID check before a pass is issued can be added but never waived; overdue detection and overstay alerts; an overdue visitor can always be recorded leaving.
+- Manual review: denied results cannot be bypassed, eligible results can be referred, the reviewer cannot be the requester, and an approval permits exactly one movement.
+- Corrections void events without deleting them; missing movements are added as marked correction entries; presence always equals the latest valid event; database triggers block updates and deletes of movement and audit records.
+- Checks expire and are bound to their operator; repeated failures raise alerts; alert rules are configurable.
+- CSV formula injection is neutralised; auditors are read-only; demo sign-in and reset are off in production mode; the CSRF header is enforced; accounts lock after repeated failed sign-ins.
+- Partial updates never reset fields that were not sent (a regression test for Zod default values).
 
-## Independent security review
+## Independent reviews
 
-An independent reviewer (separate from the implementation) audited every route and service for authorization gaps, IDOR, injection, secret leakage, session weaknesses and gate-rule bypasses, confirming findings with probes. Eight issues were confirmed and fixed; each has a regression test in `security-regressions.test.ts`:
+Reviewers separate from the implementation audited the code and confirmed each finding with a probe before it was fixed. Each confirmed finding has a regression test.
+
+### Security review (authorization)
+
+The reviewer audited every route and service for authorization gaps, insecure direct object references, injection, secret leakage, session weaknesses and ways around the gate rules. Eight issues were confirmed and fixed; each has a regression test in `security-regressions.test.ts`:
 
 | Finding | Fix |
 |---|---|
-| Location administrators could grant personnel authorization for other locations | Added/removed authorized locations must be in the actor's scope; out-of-scope authorizations are preserved untouched |
-| Missing-movement corrections did not check the subject's location | Subject must belong to the corrector's locations; exits must be recorded where the subject is inside; entries only at an associated location |
-| A requester could waive the organization-wide security-verification requirement | The setting is a floor; requesters can only add the step |
-| A record blocked/deactivated after a successful verification could still be admitted within the verification window | Credential, personnel, contractor, temporary-access and vehicle state is re-checked when an entry is recorded |
-| Visitor lookup exposed contact details of visitors on visits the host cannot open; hosts could overwrite visitor details | Lookup limited to visits the user may open; only visitor administrators may change existing details |
-| Audit history of location-less records visible to location-scoped users | Restricted to all-location users |
-| Location administrators could change shared contractor organizations used at other locations | Refused unless the organization is used only within the actor's locations |
-| Demo scanner samples were not scoped to the gate's location | Samples drawn from the gate's location (the deliberate wrong-location sample excepted) |
+| Site managers could authorize people for other sites | Added or removed authorized sites must be within the editor's scope; authorizations for sites the editor cannot see are kept untouched |
+| Missing-movement corrections did not check the subject's site | The subject must belong to the corrector's sites; a missing exit is recorded where the subject is inside, an entry only at a site the subject belongs to |
+| A requester could waive the organization-wide ID check | The setting is a floor; requesters can only add the step |
+| A record blocked or deactivated after a successful check could still be admitted within the check's validity | The card, person, staff & vendor record, temporary pass and vehicle are checked again when an entry is recorded |
+| The visitor lookup exposed contact details of visitors on visits the host cannot open, and hosts could overwrite visitor details | The lookup is limited to visits the user may open; only visitor administrators may change existing details |
+| The audit history of records without a site was visible to site-scoped users | Restricted to all-sites users |
+| Site managers could change agencies or companies that also have staff at other sites | Refused unless the company is used only within the editor's sites |
+| Simulated-scanner samples were not scoped to the gate's site | Samples are drawn from the gate's site, except the deliberate wrong-site samples |
 
-A later review of the browser edition's crypto port found that `verifyPassword` accepted any password for a stored hash whose key part was empty (scrypt with key length 0 compares two empty buffers as equal). Both implementations now reject it (`security-regressions.test.ts` › *password hashes*). The same review round added fixed 4xx answers for malformed requests and made *Mark arrived* idempotent (`browser-review-fixes.test.ts`).
+Also hardened in that round: temporary-pass holders, delivery recipients and sponsors, exception owners and handover recipients must be within the relevant site; linked subjects on recorded movements must exist; QR tokens presented in the wrong mode are masked before storage. SQL injection, read-only role enforcement, operator binding at the gate, session handling and append-only storage were reviewed and found sound.
 
-Also hardened: temporary access holders, delivery recipients/sponsors, exception owners and handover recipients must be within the relevant location; linked subjects on movements are validated; QR tokens presented in the wrong mode are masked before storage. SQL injection, read-only role enforcement, gate operator binding, session handling and append-only storage were reviewed and found sound.
+### Browser-edition review
+
+A review of the browser edition's crypto port found that `verifyPassword` accepted any password for a stored hash whose key part was empty (scrypt with a key length of 0 compares two empty buffers as equal). Both implementations now reject it (`security-regressions.test.ts` › *a stored hash with an empty key part never verifies*). The same round added fixed 4xx answers for malformed requests and made *Mark arrived* idempotent (`browser-review-fixes.test.ts`).
+
+### Review of the sites-and-units conversion
+
+A verifier reviewed the unit features (host privacy, routing of approvals, guard scope, deliveries, filters and the demo seed). It confirmed one major and eight minor findings, all fixed, with regression tests in `routing-scope.test.ts`. Temporarily reverting the notification, hold and wrong-site fixes made exactly their regression tests fail.
+
+| Finding | Fix | Test |
+|---|---|---|
+| (Major) A visit for a unit without another host account was sent for approval to the site office, which by default cannot approve visitors | Default approver: another host of the unit, then site staff who approve visitors, otherwise confirmation by intercom at the gate (`decisionRoute`); nobody is asked who cannot decide | *default approver routing* (4 tests) |
+| A `HOST` permission row outside the ceiling, left in the database, would bring site-wide notifications to hosts | Site-wide notifications go to site staff only | *a HOST role_permissions row outside the ceiling never brings site-wide notifications to hosts* |
+| Unit detail showed guards who is home in every flat | Each section needs its own permission; presence needs `presence.view` | *unit detail for a guard: the unit, its hosts and counts — not who lives there, who is inside or its history* |
+| A visitor matched by name and phone was reused across units and sites, disclosing details entered elsewhere | Reused only when the caller can already see that visitor | *a visitor record entered for another unit or site is not reused (nor disclosed) for a host* |
+| A wrong-site result and the demo samples showed another site's people and units | A `WRONG_LOCATION` result keeps only the site lines; samples no longer name other sites' people | *a pass or card of another site shows only which site it is for* |
+| A guard could choose *leave at the gate* for a parcel awaiting the unit's decision | That needs the authority to decide; once the unit allowed the parcel in, the gate may take it | *hold at the gate* (2 tests) |
+| The contractor-movement report had no unit filter | Added | *contractor movement can be narrowed to the unit a crew works for* |
+| A block filter could merge blocks of the same name at two sites | Matched within the caller's sites; an ambiguous name needs `locationId` | *a block name used at two sites needs the site; one site’s block never merges with another’s* |
+| The seed had no walk-ins approved by a host, and the featured flat could lack a car | Seed fixed | *has walk-ins approved by a host and by intercom, and a car for the featured flat* |
+
+#### Host-privacy probe
+
+After the fixes the verifier's own probes were run again. They are one-off scripts used in the review, not part of the committed suites; the tests in `units-hosts.test.ts` and `routing-scope.test.ts` cover the same rules.
+
+- **Host privacy:** 706 GET calls across the API as the resident host `gm.a1204` (64 answered `200`, 117 `403` and 525 `404`), with no data of another unit in any answer. Writes against 30 visits and 26 deliveries of other units changed nothing. None of the five host accounts (`gm.a1204`, `gm.a1204b`, `gm.b0703`, `lv.v12`, `obp.host`) received a notification about another unit, and with a stray `HOST` permission row in the database no host was notified.
+- **Simulated scanner:** 5 guards at 4 frozen times, 549 samples, each verifying to the result it advertises.
+
+The only other-site detail the probes found is the *Pass issued for &lt;site&gt;* demo-sample label for guards, which names the other site by design (it is the wrong-site pass case).
 
 ## Performance check
 
-Seeded with 12,000 personnel and ~100,000 movement events, typical API responses on a development container: dashboard 0.10 s (7-day range 0.23 s), Who Is Inside 0.01–0.03 s, personnel search 0.02 s, unified register search 0.28 s, 7-day reports 0.05–0.09 s.
+With the demo generator set to about 12,000 people (`DEMO_PERSONNEL_COUNT=12000`, about 105,000 movement events), median of five requests made in-process on a 4-core development container: dashboard 0.11 s (7-day range 0.19 s), Who is inside 0.01 s, people search 0.01 s, unit search under 0.01 s, register search 0.17 s, register by unit or block 0.01–0.02 s, 7-day reports 0.003–0.12 s, *My home* 0.003 s.
