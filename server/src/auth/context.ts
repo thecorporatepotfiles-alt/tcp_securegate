@@ -16,6 +16,8 @@ export interface Actor {
   locationIds: number[];
   primaryLocationId: number | null;
   assignedGateId: number | null;
+  /** The unit (flat, villa, office, shop) a host account acts for; null for site staff. */
+  unitId: number | null;
   sessionId: number | null;
 }
 
@@ -42,6 +44,7 @@ export function systemActor(db: DB, orgId: number): Actor {
     locationIds: ids,
     primaryLocationId: null,
     assignedGateId: null,
+    unitId: null,
     sessionId: null,
   };
 }

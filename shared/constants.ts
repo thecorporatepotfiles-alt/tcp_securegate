@@ -166,6 +166,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, Permission[]> = {
   AUDITOR: [...READ_ONLY_OVERSIGHT],
 };
 
+/**
+ * The most a HOST role can hold. Hosts see only their own unit's records, so
+ * site-wide views (presence, register, reports, dashboard, directories) are
+ * never granted to them; the server refuses and ignores anything else.
+ */
+export const HOST_PERMISSION_CEILING: Permission[] = ['visitors.view', 'visitors.create', 'visitors.approve', 'deliveries.acknowledge'];
+
 /** Permissions that must never be removed from SYSTEM_ADMIN (prevents lock-out). */
 export const LOCKED_ADMIN_PERMISSIONS: Permission[] = ['roles.manage', 'users.manage', 'settings.manage'];
 
@@ -564,6 +571,7 @@ export const ALERT_TYPES = [
   'UNCLOSED_VISIT',
   'INCONSISTENT_EVENT',
   'INCOMPLETE_DELIVERY_ACK',
+  'HELD_PARCEL_UNCOLLECTED',
   'UNRESOLVED_ADMIN_RECORD',
 ] as const;
 export type AlertType = (typeof ALERT_TYPES)[number];
@@ -597,6 +605,7 @@ export const ALERT_TYPE_INFO: Record<AlertType, { label: string; defaultSeverity
   UNCLOSED_VISIT: { label: 'Visit not closed', defaultSeverity: 'MEDIUM' },
   INCONSISTENT_EVENT: { label: 'Duplicate or inconsistent entry/exit', defaultSeverity: 'MEDIUM' },
   INCOMPLETE_DELIVERY_ACK: { label: 'Delivery receipt not confirmed', defaultSeverity: 'LOW' },
+  HELD_PARCEL_UNCOLLECTED: { label: 'Parcel at the gate not collected', defaultSeverity: 'LOW' },
   UNRESOLVED_ADMIN_RECORD: { label: 'Unresolved exception', defaultSeverity: 'LOW' },
 };
 

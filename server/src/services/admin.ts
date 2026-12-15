@@ -12,6 +12,7 @@ import {
   ALL_PERMISSIONS,
   ASSIGNABLE_ROLES,
   GATE_TYPES,
+  HOST_PERMISSION_CEILING,
   LOCKED_ADMIN_PERMISSIONS,
   PERMISSIONS,
   ROLES,
@@ -127,6 +128,8 @@ function validateAssignment(
     const g = ctx.db.prepare('SELECT location_id FROM gates WHERE id = ?').get(gateId) as { location_id: number } | undefined;
     if (!g || (!allLoc && !locationIds.includes(g.location_id))) throw badRequest('Assigned gate must belong to an assigned site');
   }
+  // A host account acts for one unit; without it there is nothing it may see.
+  if (role === 'HOST' && !unitId) throw badRequest('Select the unit this host account acts for');
   if (unitId) {
     // Same message whether the unit is unknown or elsewhere, so other sites' units are not disclosed.
     const u = ctx.db.prepare('SELECT location_id FROM units WHERE id = ? AND organization_id = ?').get(unitId, ctx.actor.orgId) as { location_id: number } | undefined;
@@ -280,6 +283,10 @@ export function updateRolePermissions(ctx: Ctx, role: string, body: unknown) {
     const mutating = [...wanted].filter((p) => !p.endsWith('.view') && p !== 'reports.export');
     if (mutating.length) throw badRequest(`The Auditor role is read-only; remove: ${mutating.join(', ')}`);
   }
+  if (role === 'HOST') {
+    const siteWide = [...wanted].filter((p) => !HOST_PERMISSION_CEILING.includes(p));
+    if (siteWide.length) throw badRequest(`Hosts see only their own unit; these permissions cannot be granted to them: ${siteWide.join(', ')}`);
+  }
   return ctx.db.transaction(() => {
     const current = new Set(
       (ctx.db.prepare('SELECT permission_code FROM role_permissions WHERE role_code = ?').all(role) as { permission_code: Permission }[]).map((r) => r.permission_code),
@@ -301,6 +308,7 @@ export function updateRolePermissions(ctx: Ctx, role: string, body: unknown) {
 // ---------------------------------------------------------------------------
 
 export function listLocations(ctx: Ctx) {
+  requirePerm(ctx.actor, 'locations.manage', 'users.manage', 'units.manage');
   // System administrators also see inactive sites so they can reactivate them.
   const ids =
     ctx.actor.role === 'SYSTEM_ADMIN'

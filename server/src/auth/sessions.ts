@@ -38,6 +38,7 @@ interface UserRow {
   all_locations: number;
   primary_location_id: number | null;
   assigned_gate_id: number | null;
+  unit_id?: number | null;
   is_active: number;
 }
 
@@ -65,6 +66,7 @@ export function buildActor(db: DB, user: UserRow, sessionId: number | null): Act
     locationIds,
     primaryLocationId: user.primary_location_id,
     assignedGateId: user.assigned_gate_id,
+    unitId: user.unit_id ?? null,
     sessionId,
   };
 }
