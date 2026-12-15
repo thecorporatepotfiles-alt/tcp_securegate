@@ -17,6 +17,18 @@ import { subjectHistory } from './movement.js';
 import { loadGate } from './verification.js';
 import { findOrCreateVehicle } from './vehicles.js';
 import {
+  actsForUnit,
+  getUnitRow,
+  ownRecordsSql,
+  ownsRecord,
+  siteOfficeUserId,
+  siteUsesUnits,
+  unitAtLocation,
+  unitDestination,
+  unitHostIds,
+  type UnitRow,
+} from './units.js';
+import {
   VISIT_AWAITING_AUTHORIZATION,
   VISIT_STATUSES,
   VISIT_STATUS_INFO,
@@ -36,20 +48,48 @@ const VISIT_SELECT = `SELECT v.id, v.reference, v.location_id AS locationId, l.n
     v.requires_security_check AS requiresSecurityCheck, v.security_checked_at AS securityCheckedAt, sc.display_name AS securityCheckedBy,
     v.security_check_note AS securityCheckNote, v.host_acknowledged_at AS hostAcknowledgedAt, v.arrived_at AS arrivedAt,
     v.entered_at AS enteredAt, v.exited_at AS exitedAt, v.cancelled_reason AS cancelledReason,
-    v.created_by AS createdById, cb.display_name AS createdByName, v.created_at AS createdAt, v.updated_at AS updatedAt
+    v.created_by AS createdById, cb.display_name AS createdByName, v.created_at AS createdAt, v.updated_at AS updatedAt,
+    v.host_unit_id AS hostUnitId, hu.code AS hostUnitCode, hu.occupant_name AS hostUnitOccupant, hu.block AS hostUnitBlock,
+    hu.unit_type AS hostUnitType, v.approval_method AS approvalMethod, v.intercom_confirmed_by AS intercomConfirmedBy
   FROM visits v
   JOIN visitors vr ON vr.id = v.visitor_id
   JOIN locations l ON l.id = v.location_id
   JOIN users h ON h.id = v.host_user_id
+  LEFT JOIN units hu ON hu.id = v.host_unit_id
   JOIN users ao ON ao.id = v.approving_officer_id
   JOIN users cb ON cb.id = v.created_by
   LEFT JOIN users sc ON sc.id = v.security_checked_by
   LEFT JOIN vehicles ve ON ve.id = v.vehicle_id`;
 
-/** Users without visitors.view_all only see visits they host, requested or must approve. */
+/**
+ * Users without visitors.view_all see only their own visits: a host account
+ * sees its unit's visits; an account without a unit those it hosts, requested
+ * or must approve.
+ */
 function visibilityFilter(actor: Actor): { sql: string; params: unknown[] } {
   if (can(actor, 'visitors.view_all')) return { sql: '1', params: [] };
-  return { sql: '(v.host_user_id = ? OR v.created_by = ? OR v.approving_officer_id = ?)', params: [actor.userId, actor.userId, actor.userId] };
+  return ownRecordsSql(actor, 'v.host_unit_id', ['v.host_user_id', 'v.created_by', 'v.approving_officer_id']);
+}
+
+function ownsVisit(actor: Actor, v: VisitRow): boolean {
+  return ownsRecord(actor, v.host_unit_id, [v.host_user_id, v.created_by, v.approving_officer_id]);
+}
+
+/**
+ * The unit decides a visit when its assigned approver is one of the unit's host
+ * accounts: then any host of the unit may approve or decline it.
+ */
+function unitDecides(db: DB, v: VisitRow): boolean {
+  return v.host_unit_id != null && !!db.prepare('SELECT 1 FROM users WHERE id = ? AND unit_id = ?').get(v.approving_officer_id, v.host_unit_id);
+}
+
+function isDecider(ctx: Ctx, v: VisitRow): boolean {
+  return v.approving_officer_id === ctx.actor.userId || (actsForUnit(ctx.actor, v.host_unit_id) && unitDecides(ctx.db, v));
+}
+
+/** Everyone the visit concerns: its host, the unit's host accounts and others listed, without the acting user. */
+function visitParties(db: DB, actor: Actor, v: Pick<VisitRow, 'host_user_id' | 'host_unit_id'>, ...extra: number[]): number[] {
+  return [v.host_user_id, ...unitHostIds(db, v.host_unit_id), ...extra].filter((u) => u !== actor.userId);
 }
 
 const visitListQuery = listQuery.extend({
@@ -60,6 +100,7 @@ const visitListQuery = listQuery.extend({
   approvalQueue: z.coerce.boolean().optional(),
   mine: z.coerce.boolean().optional(),
   source: z.enum(['PRE_REGISTERED', 'WALK_IN']).optional(),
+  unitId: z.coerce.number().int().positive().optional(),
 });
 
 export function listVisits(ctx: Ctx, raw: unknown): Page<Record<string, unknown>> {
@@ -89,17 +130,27 @@ export function listVisits(ctx: Ctx, raw: unknown): Page<Record<string, unknown>
     params.push(q.source);
   }
   if (q.approvalQueue) {
-    where.push(`v.approving_officer_id = ? AND v.status IN (${VISIT_AWAITING_AUTHORIZATION.map((s) => `'${s}'`).join(',')})`);
-    params.push(ctx.actor.userId);
+    // Assigned to this user, or awaiting the decision of this user's unit.
+    where.push(
+      `(v.approving_officer_id = ? OR (v.host_unit_id = ? AND EXISTS (SELECT 1 FROM users ax WHERE ax.id = v.approving_officer_id AND ax.unit_id = v.host_unit_id)))
+       AND v.status IN (${VISIT_AWAITING_AUTHORIZATION.map((s) => `'${s}'`).join(',')})`,
+    );
+    params.push(ctx.actor.userId, ctx.actor.unitId);
   }
   if (q.mine) {
-    where.push('(v.host_user_id = ? OR v.created_by = ?)');
-    params.push(ctx.actor.userId, ctx.actor.userId);
+    where.push('(v.host_user_id = ? OR v.created_by = ? OR v.host_unit_id = ?)');
+    params.push(ctx.actor.userId, ctx.actor.userId, ctx.actor.unitId);
+  }
+  if (q.unitId) {
+    where.push('v.host_unit_id = ?');
+    params.push(q.unitId);
   }
   if (q.q) {
     const like = likeParam(q.q);
-    where.push("(v.reference LIKE ? ESCAPE '\\' OR vr.full_name LIKE ? ESCAPE '\\' OR vr.company LIKE ? ESCAPE '\\' OR v.destination LIKE ? ESCAPE '\\' OR h.display_name LIKE ? ESCAPE '\\')");
-    params.push(like, like, like, like, like);
+    where.push(
+      "(v.reference LIKE ? ESCAPE '\\' OR vr.full_name LIKE ? ESCAPE '\\' OR vr.company LIKE ? ESCAPE '\\' OR v.destination LIKE ? ESCAPE '\\' OR h.display_name LIKE ? ESCAPE '\\' OR hu.code LIKE ? ESCAPE '\\' OR hu.occupant_name LIKE ? ESCAPE '\\')",
+    );
+    params.push(like, like, like, like, like, like, like);
   }
   const whereSql = where.join(' AND ');
   const order = orderBy(
@@ -110,7 +161,9 @@ export function listVisits(ctx: Ctx, raw: unknown): Page<Record<string, unknown>
   );
   const total = (
     ctx.db
-      .prepare(`SELECT COUNT(*) AS n FROM visits v JOIN visitors vr ON vr.id = v.visitor_id JOIN users h ON h.id = v.host_user_id WHERE ${whereSql}`)
+      .prepare(
+        `SELECT COUNT(*) AS n FROM visits v JOIN visitors vr ON vr.id = v.visitor_id JOIN users h ON h.id = v.host_user_id LEFT JOIN units hu ON hu.id = v.host_unit_id WHERE ${whereSql}`,
+      )
       .get(...params) as { n: number }
   ).n;
   const items = ctx.db
@@ -123,7 +176,7 @@ function loadVisitRow(ctx: Ctx, id: number): VisitRow {
   const v = ctx.db.prepare('SELECT * FROM visits WHERE id = ? AND organization_id = ?').get(id, ctx.actor.orgId) as VisitRow | undefined;
   if (!v) throw notFound('Visit');
   assertInScope(ctx.actor, v.location_id, 'Visit');
-  if (!can(ctx.actor, 'visitors.view_all') && ![v.host_user_id, v.created_by, v.approving_officer_id].includes(ctx.actor.userId!)) {
+  if (!can(ctx.actor, 'visitors.view_all') && !ownsVisit(ctx.actor, v)) {
     // Gate operators may act on visits at their gates without directory visibility.
     if (!can(ctx.actor, 'gate.operate')) throw notFound('Visit');
   }
@@ -131,7 +184,7 @@ function loadVisitRow(ctx: Ctx, id: number): VisitRow {
 }
 
 function canSeePassToken(actor: Actor, v: VisitRow): boolean {
-  return can(actor, 'visitors.manage') || [v.host_user_id, v.created_by, v.approving_officer_id].includes(actor.userId!);
+  return can(actor, 'visitors.manage') || [v.host_user_id, v.created_by, v.approving_officer_id].includes(actor.userId!) || actsForUnit(actor, v.host_unit_id);
 }
 
 export function getVisit(ctx: Ctx, id: number) {
@@ -168,12 +221,13 @@ function visitPermissions(ctx: Ctx, v: VisitRow) {
   const transitions = settings['visit.transitions'];
   const awaiting = VISIT_AWAITING_AUTHORIZATION.includes(v.status);
   const selfBlocked = !settings['visit.allowSelfApproval'] && v.created_by === actor.userId;
-  const isOwner = v.host_user_id === actor.userId || v.created_by === actor.userId;
+  const ofUnit = actsForUnit(actor, v.host_unit_id);
+  const isOwner = v.host_user_id === actor.userId || v.created_by === actor.userId || ofUnit;
+  const decider = isDecider(ctx, v);
   return {
-    canApprove:
-      awaiting && can(actor, 'visitors.approve') && v.approving_officer_id === actor.userId && !selfBlocked && (transitions[v.status] ?? []).includes('APPROVED'),
-    selfApprovalBlocked: awaiting && v.approving_officer_id === actor.userId && selfBlocked,
-    canAcknowledge: v.status === 'HOST_NOTIFIED' && (v.host_user_id === actor.userId || can(actor, 'visitors.manage')),
+    canApprove: awaiting && can(actor, 'visitors.approve') && decider && !selfBlocked && (transitions[v.status] ?? []).includes('APPROVED'),
+    selfApprovalBlocked: awaiting && decider && selfBlocked,
+    canAcknowledge: v.status === 'HOST_NOTIFIED' && (v.host_user_id === actor.userId || ofUnit || can(actor, 'visitors.manage')),
     canSecurityCheck: v.status === 'APPROVED' && v.requires_security_check === 1 && !v.security_checked_at && can(actor, 'visitors.security_check'),
     canCancel: (transitions[v.status] ?? []).includes('CANCELLED') && (isOwner || can(actor, 'visitors.manage')),
     canViewPass: canSeePassToken(actor, v),
@@ -234,11 +288,15 @@ const createSchema = z.object({
   locationId: z.coerce.number().int().positive(),
   visitorId: z.coerce.number().int().positive().optional(),
   visitor: visitorInput.optional(),
-  hostUserId: z.coerce.number().int().positive().optional(),
+  /** The unit visited; required at sites with units. A host invites for its own unit (the default). */
+  hostUnitId: z.coerce.number().int().positive().optional().nullable(),
+  hostUserId: z.coerce.number().int().positive().optional().nullable(),
   hostDepartment: zOptText(120),
-  approvingOfficerId: z.coerce.number().int().positive(),
+  /** Optional: defaults to a host of the unit; not needed when the host invite is auto-approved. */
+  approvingOfficerId: z.coerce.number().int().positive().optional().nullable(),
   purpose: zText(200),
-  destination: zText(120),
+  /** Defaults to the unit ("Flat A-1204, Tower A"). */
+  destination: zOptText(120),
   visitDate: zDate,
   arrivalTime: zTime,
   departureTime: zTime,
@@ -291,6 +349,77 @@ function assertUserAtLocation(db: DB, orgId: number, userId: number, locationId:
   if (!u) throw badRequest(`${label} must be an active user at this site`);
 }
 
+/** Accounts that see every visit at their sites, or act at the gate, choose any unit there. */
+function siteWideVisitor(actor: Actor): boolean {
+  return can(actor, 'visitors.view_all') || can(actor, 'visitors.manage') || can(actor, 'gate.operate');
+}
+
+/**
+ * The unit a visit is for. Site staff pick a unit at the site; a host account
+ * only ever invites for its own unit (another unit reads as "not found").
+ */
+function resolveVisitUnit(ctx: Ctx, locationId: number, hostUnitId: number | null | undefined): UnitRow | null {
+  const { db, actor } = ctx;
+  if (!siteWideVisitor(actor)) {
+    if (hostUnitId && hostUnitId !== actor.unitId) throw notFound('Unit');
+    const own = actor.unitId ? getUnitRow(db, actor.orgId, actor.unitId) : undefined;
+    if (own && own.location_id !== locationId) throw notFound('Unit');
+    if (!own && siteUsesUnits(db, locationId)) throw badRequest('Your account is not linked to a unit. Ask the site office to link it.');
+    return own ?? null;
+  }
+  if (hostUnitId) return unitAtLocation(db, actor.orgId, hostUnitId, locationId);
+  if (siteUsesUnits(db, locationId)) throw badRequest('hostUnitId: Select the unit being visited');
+  return null;
+}
+
+/** A unit's visit is hosted by one of its host accounts (or, without one, by the site office). */
+function resolveVisitHost(ctx: Ctx, unit: UnitRow | null, locationId: number, hostUserId: number | null | undefined): number {
+  const { db, actor } = ctx;
+  if (unit) {
+    const hosts = unitHostIds(db, unit.id);
+    if (hostUserId) {
+      if (!hosts.includes(hostUserId)) throw badRequest('The host must be a host account of the unit.');
+      return hostUserId;
+    }
+    if (actsForUnit(actor, unit.id)) return actor.userId!;
+    return hosts[0] ?? siteOfficeUserId(db, actor.orgId, locationId) ?? actor.userId!;
+  }
+  const id = hostUserId ?? actor.userId!;
+  assertUserAtLocation(db, actor.orgId, id, locationId, 'visitors.view', 'Host');
+  return id;
+}
+
+/**
+ * The approver: one chosen (a host of this unit or a member of the site staff,
+ * never a host of another unit), or by default another host of the unit.
+ */
+function resolveApprover(ctx: Ctx, unit: UnitRow | null, locationId: number, hostUserId: number, approverId: number | null | undefined): number {
+  const { db, actor } = ctx;
+  const selfAllowed = getSettings(db, actor.orgId)['visit.allowSelfApproval'];
+  if (approverId) {
+    assertUserAtLocation(db, actor.orgId, approverId, locationId, 'visitors.approve', 'Approver');
+    const a = db.prepare('SELECT unit_id FROM users WHERE id = ?').get(approverId) as { unit_id: number | null };
+    if (a.unit_id != null && a.unit_id !== unit?.id) throw badRequest('The approver must be a host of the unit or a member of the site staff.');
+    if (!selfAllowed && approverId === actor.userId) throw badRequest('You cannot approve a visit you registered yourself. Select another approver.');
+    return approverId;
+  }
+  if (!unit) throw badRequest('approvingOfficerId: Required');
+  const hosts = unitHostIds(db, unit.id).filter((id) => selfAllowed || id !== actor.userId);
+  // Without another host account the unit answers by intercom at the gate; the site office owns the request.
+  return (hosts.includes(hostUserId) ? hostUserId : hosts[0]) ?? siteOfficeUserId(db, actor.orgId, locationId) ?? actor.userId!;
+}
+
+/** Record an approval decision on a visit and issue its pass (unless an ID check comes first). */
+function recordApproval(ctx: Ctx, v: VisitRow, method: ApprovalMethod, reason: string, historyReason: string, extra: Record<string, string | number | null> = {}) {
+  const { db, actor } = ctx;
+  db.prepare("INSERT INTO visit_approvals (visit_id, decision, reason, reviewer_user_id, created_at) VALUES (?, 'APPROVED', ?, ?, ?)").run(v.id, reason || null, actor.userId, clock.nowIso());
+  setVisitStatus(db, actor, v, 'APPROVED', historyReason, { approval_method: method, ...extra });
+  const pass = v.requires_security_check !== 1 ? issuePass(db, actor, v) : null;
+  audit(ctx, { action: 'visit.approve', entityType: 'visit', entityId: v.id, entityRef: v.reference, locationId: v.location_id, metadata: { reason: reason || undefined, method } });
+  if (pass) audit(ctx, { action: 'visit.pass.issue', entityType: 'visit', entityId: v.id, entityRef: pass.passNumber, locationId: v.location_id });
+  return pass;
+}
+
 export function createVisit(ctx: Ctx, body: unknown) {
   requirePerm(ctx.actor, 'visitors.create');
   const input = parse(createSchema, body);
@@ -304,13 +433,14 @@ export function createVisit(ctx: Ctx, body: unknown) {
   const departure = zonedToUtc(input.visitDate, input.departureTime, tz).toISOString();
   if (departure <= arrival) throw badRequest('Expected departure must be after expected arrival');
   if (departure <= clock.nowIso()) throw badRequest('Expected departure has already passed');
-  const hostUserId = input.hostUserId ?? actor.userId!;
-  assertUserAtLocation(db, actor.orgId, hostUserId, input.locationId, 'visitors.view', 'Host');
-  assertUserAtLocation(db, actor.orgId, input.approvingOfficerId, input.locationId, 'visitors.approve', 'Approver');
   const settings = getSettings(db, actor.orgId);
-  if (!settings['visit.allowSelfApproval'] && input.approvingOfficerId === actor.userId) {
-    throw badRequest('You cannot approve a visit you registered yourself. Select another approver.');
-  }
+  const unit = resolveVisitUnit(ctx, input.locationId, input.hostUnitId);
+  const destination = input.destination ?? (unit ? unitDestination(unit) : null);
+  if (!destination) throw badRequest('destination: Required');
+  const hostUserId = resolveVisitHost(ctx, unit, input.locationId, input.hostUserId);
+  // A host inviting a guest to its own unit is the unit's decision already (when the organization allows it).
+  const autoApprove = !!unit && actsForUnit(actor, unit.id) && settings['visit.autoApproveHostInvites'];
+  const approverId = autoApprove ? actor.userId! : resolveApprover(ctx, unit, input.locationId, hostUserId, input.approvingOfficerId);
 
   return db.transaction(() => {
     const visitorId = resolveVisitor(db, actor, input.visitorId, input.visitor);
@@ -332,8 +462,8 @@ export function createVisit(ctx: Ctx, body: unknown) {
       .prepare(
         `INSERT INTO visits (organization_id, reference, location_id, visitor_id, source, host_user_id, host_department, approving_officer_id,
            purpose, destination, visit_date, expected_arrival, expected_departure, vehicle_id, notes, status, requires_security_check,
-           created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'PRE_REGISTERED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EXPECTED', ?, ?, ?, ?)`,
+           host_unit_id, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'PRE_REGISTERED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EXPECTED', ?, ?, ?, ?, ?)`,
       )
       .run(
         actor.orgId,
@@ -341,16 +471,17 @@ export function createVisit(ctx: Ctx, body: unknown) {
         input.locationId,
         visitorId,
         hostUserId,
-        input.hostDepartment,
-        input.approvingOfficerId,
+        input.hostDepartment ?? unit?.code ?? null,
+        approverId,
         input.purpose,
-        input.destination,
+        destination,
         input.visitDate,
         arrival,
         departure,
         vehicleId,
         input.notes,
         requiresCheck ? 1 : 0,
+        unit?.id ?? null,
         actor.userId,
         now,
         now,
@@ -361,19 +492,34 @@ export function createVisit(ctx: Ctx, body: unknown) {
       actor.userId,
       now,
     );
-    const visitorName = (db.prepare('SELECT full_name FROM visitors WHERE id = ?').get(visitorId) as { full_name: string }).full_name;
-    notify(db, {
-      orgId: actor.orgId,
-      userIds: [input.approvingOfficerId],
+    audit(ctx, {
+      action: 'visit.request.create',
+      entityType: 'visit',
+      entityId: id,
+      entityRef: reference,
       locationId: input.locationId,
-      type: 'VISIT_APPROVAL_REQUESTED',
-      title: 'Visitor awaiting your approval',
-      body: `${visitorName} on ${input.visitDate} (${input.arrivalTime}–${input.departureTime}) · ${input.purpose}. Ref ${reference}.`,
-      link: `/visitors/${id}`,
-      relatedType: 'visit',
-      relatedId: id,
+      metadata: { visitDate: input.visitDate, approvingOfficerId: approverId, requiresSecurityCheck: requiresCheck, vehicle: vehicleId != null, unit: unit?.code ?? null, autoApproved: autoApprove },
     });
-    if (hostUserId !== actor.userId) {
+    const visitorName = (db.prepare('SELECT full_name FROM visitors WHERE id = ?').get(visitorId) as { full_name: string }).full_name;
+    const v = db.prepare('SELECT * FROM visits WHERE id = ?').get(id) as VisitRow;
+    if (autoApprove) {
+      recordApproval(ctx, v, 'AUTO_HOST_INVITE', '', 'Approved automatically: host invite for own unit');
+    } else {
+      // When the unit decides, every host account of the unit is asked; otherwise the assigned approver.
+      const deciders = unitDecides(db, v) ? unitHostIds(db, v.host_unit_id) : [approverId];
+      notify(db, {
+        orgId: actor.orgId,
+        userIds: deciders.filter((u) => u !== actor.userId),
+        locationId: input.locationId,
+        type: 'VISIT_APPROVAL_REQUESTED',
+        title: 'Visitor awaiting your approval',
+        body: `${visitorName} on ${input.visitDate} (${input.arrivalTime}–${input.departureTime}) · ${input.purpose}${unit ? ` · ${unit.code}` : ''}. Ref ${reference}.`,
+        link: `/visitors/${id}`,
+        relatedType: 'visit',
+        relatedId: id,
+      });
+    }
+    if (hostUserId !== actor.userId && hostUserId !== approverId) {
       notify(db, {
         orgId: actor.orgId,
         userIds: [hostUserId],
@@ -386,15 +532,8 @@ export function createVisit(ctx: Ctx, body: unknown) {
         relatedId: id,
       });
     }
-    audit(ctx, {
-      action: 'visit.request.create',
-      entityType: 'visit',
-      entityId: id,
-      entityRef: reference,
-      locationId: input.locationId,
-      metadata: { visitDate: input.visitDate, approvingOfficerId: input.approvingOfficerId, requiresSecurityCheck: requiresCheck, vehicle: vehicleId != null },
-    });
-    return getVisit(ctx, id);
+    const out = getVisit(ctx, id);
+    return { ...out, pass: (out.passes as unknown[])[0] ?? null };
   })();
 }
 

@@ -13,7 +13,10 @@ export interface VisitRow {
   visitor_id: number;
   source: 'PRE_REGISTERED' | 'WALK_IN';
   host_user_id: number;
+  /** The unit visited (flat, villa, office, shop); null for visits from before units. */
+  host_unit_id: number | null;
   approving_officer_id: number;
+  approval_method: string | null;
   created_by: number;
   purpose: string;
   destination: string;
@@ -69,6 +72,11 @@ export interface DeliveryRow {
   status: DeliveryStatus;
   recipient_user_id: number | null;
   sponsor_user_id: number | null;
+  /** The unit the delivery is for; null for deliveries from before units. */
+  recipient_unit_id: number | null;
+  held_at_gate: number;
+  collected_at: string | null;
+  created_by: number;
   requires_authorization: number;
   courier_name: string;
   company: string;

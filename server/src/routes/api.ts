@@ -22,6 +22,7 @@ import * as reports from '../services/reports.js';
 import * as admin from '../services/admin.js';
 import * as gate from '../services/gate.js';
 import * as notifications from '../services/notifications.js';
+import * as units from '../services/units.js';
 import { demoSamples } from '../services/demoSamples.js';
 import { getSettings, updateSetting, SETTINGS_SCHEMA, SETTING_DESCRIPTIONS } from '../services/settings.js';
 import { verifyAuditChain } from '../services/audit.js';
@@ -89,6 +90,14 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   get('/manual-reviews', (ctx, req) => verification.listManualReviews(ctx, req.query));
   get('/manual-reviews/:id', (ctx, req) => verification.getManualReview(ctx, idParam(req)));
   post('/manual-reviews/:id/decide', (ctx, req) => verification.decideManualReview(ctx, idParam(req), req.body));
+
+  // ---- Units (flats, villas, offices, shops) & My home -----------------------
+  get('/units', (ctx, req) => units.listUnits(ctx, req.query));
+  get('/units/blocks', (ctx, req) => units.listBlocks(ctx, req.query));
+  post('/units', (ctx, req) => units.createUnit(ctx, req.body));
+  get('/units/:id', (ctx, req) => units.getUnit(ctx, idParam(req)));
+  patch('/units/:id', (ctx, req) => units.updateUnit(ctx, idParam(req), req.body));
+  get('/me/home', (ctx) => units.myHome(ctx));
 
   // ---- People (residents, employees, site staff) & access cards --------------
   get('/personnel', (ctx, req) => personnel.listPersonnel(ctx, req.query));
@@ -199,6 +208,7 @@ export function apiRoutes(db: DB, config: AppConfig, gateLimiter: RateLimiter): 
   get('/lookups/approvers', (ctx, req) => visits.eligibleApprovers(ctx, locParam(req)));
   get('/lookups/hosts', (ctx, req) => visits.eligibleHosts(ctx, locParam(req)));
   get('/lookups/recipients', (ctx, req) => deliveries.deliveryRecipients(ctx, locParam(req)));
+  get('/lookups/units', (ctx, req) => units.lookupUnits(ctx, req.query));
   get('/lookups/personnel', (ctx, req) => personnel.lookupPersonnel(ctx, String(req.query.q ?? '')));
   get('/lookups/visitors', (ctx, req) => visits.searchVisitors(ctx, String(req.query.q ?? '')));
   get('/lookups/contractors', (ctx, req) => {

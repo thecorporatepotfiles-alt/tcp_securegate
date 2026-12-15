@@ -227,7 +227,8 @@ export function updateVehicle(ctx: Ctx, id: number, body: unknown) {
   return ctx.db.transaction(() => {
     const existing = loadVehicle(ctx, id);
     assertInScope(ctx.actor, existing.locationId, 'Vehicle');
-    if (input.category) validateCategory(ctx, input.category);
+    // A record may keep a category that is no longer offered (e.g. a custom list was shortened).
+    if (input.category && input.category !== existing.category) validateCategory(ctx, input.category);
     if (input.locationId) assertInScope(ctx.actor, input.locationId, 'Site');
     const ownerType = input.ownerType ?? existing.ownerType;
     if (input.ownerType) validateOwner(ctx, { ownerType, personnelId: input.personnelId, contractorId: input.contractorId });

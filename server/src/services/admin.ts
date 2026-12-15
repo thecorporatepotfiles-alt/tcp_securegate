@@ -130,6 +130,8 @@ function validateAssignment(
   }
   // A host account acts for one unit; without it there is nothing it may see.
   if (role === 'HOST' && !unitId) throw badRequest('Select the unit this host account acts for');
+  // Only host accounts act for a unit: site staff keep their site-wide scope and never get My home.
+  if (role !== 'HOST' && unitId) throw badRequest('Only host accounts act for a unit');
   if (unitId) {
     // Same message whether the unit is unknown or elsewhere, so other sites' units are not disclosed.
     const u = ctx.db.prepare('SELECT location_id FROM units WHERE id = ? AND organization_id = ?').get(unitId, ctx.actor.orgId) as { location_id: number } | undefined;
@@ -188,6 +190,8 @@ export function updateUser(ctx: Ctx, id: number, body: unknown) {
     }
     const role = input.role ?? u.role;
     const locationIds = input.locationIds ?? u.locationIds;
+    // A host that becomes site staff stops acting for its unit unless a unit is sent (which is then refused).
+    if (input.role && input.role !== 'HOST' && input.unitId === undefined && u.unitId) input.unitId = null;
     if (input.role || input.locationIds || input.assignedGateId !== undefined || input.primaryLocationId !== undefined || input.unitId !== undefined) {
       validateAssignment(
         ctx,
@@ -365,8 +369,9 @@ export function updateLocation(ctx: Ctx, id: number, body: unknown) {
     const l = ctx.db.prepare('SELECT * FROM locations WHERE id = ? AND organization_id = ?').get(id, ctx.actor.orgId) as Record<string, any> | undefined;
     if (!l) throw notFound('Site');
     const kind = input.kind ?? l.kind;
-    // The management office has no site type; a site keeps (or defaults to) one.
-    const siteType = kind === 'HQ' ? null : input.siteType !== undefined ? (input.siteType ?? 'RESIDENTIAL') : (l.site_type ?? 'RESIDENTIAL');
+    // The management office has no site type. A site's type changes only when the administrator
+    // sends one: a site upgraded from before units keeps NULL (no unit rules) until a type is chosen.
+    const siteType = kind === 'HQ' ? null : input.siteType !== undefined ? input.siteType : l.site_type;
     const map: Record<string, unknown> = {
       name: input.name,
       kind: input.kind,
