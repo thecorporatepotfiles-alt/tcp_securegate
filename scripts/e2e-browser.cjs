@@ -175,10 +175,13 @@ async function assertStyled(page, where, failures) {
 
 async function signIn(page, roleName) {
   const button = page.getByRole('button', { name: new RegExp(roleName) }).first();
+  // Hold on to this very element: once signed in, the header's account menu also carries the role name,
+  // so a fresh lookup by name would find that button instead.
+  const handle = await button.elementHandle();
   await button.click();
   // Signed in once the sign-in page has gone and the app's main content shows (an h1 already
   // visible on the sign-in page would otherwise satisfy the wait before the click took effect).
-  await button.waitFor({ state: 'detached', timeout: 20_000 });
+  await page.waitForFunction((el) => !el.isConnected, handle, { timeout: 20_000 });
   await page.locator('main').first().waitFor({ timeout: 20_000 });
 }
 
@@ -311,7 +314,8 @@ async function main() {
       // The start-up overlay has a heading of its own: wait for the in-page server, then for the app.
       await settled(page);
       await page.locator('main').first().waitFor({ timeout: 60_000 });
-      const signedIn = !(await page.getByRole('button', { name: /System Administrator/ }).first().isVisible().catch(() => false));
+      // The sign-in page asks to choose a demonstration role; the app never shows that heading.
+      const signedIn = !(await page.getByText(/Choose a demonstration role/).first().isVisible().catch(() => false));
       if (!signedIn) failures.push('reload: session was not kept');
       await go(page, '/gate/recent');
       if (ref && !(await page.getByText(ref).first().isVisible().catch(() => false))) failures.push(`reload: recorded event ${ref} not visible after reload`);
